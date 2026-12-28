@@ -1,12 +1,13 @@
 let pending=Promise.resolve(),lastSnapshot=''
-function track(view){
+let period=7
+function track(view,page='',checkout=false){
  if(user==='admin'||location.hash.startsWith('#admin'))return
  const visitor=localStorage.acrylicAuraVisitor ||= localStorage.kisuVisitor || crypto.randomUUID()
  const ref=document.referrer?new URL(document.referrer).hostname:''
  const source=new URLSearchParams(location.search).get('utm_source')||(ref!==location.hostname&&ref)||'Direct'
- const data={visitor,source,cart:bag.map(i=>i.id),saved:saved.filter(product),view}
- const snapshot=JSON.stringify(data)
- if(lastSnapshot===snapshot&&!view)return
+ const data={visitor,source,page,checkout,device:innerWidth<700?'Mobile':innerWidth<1024?'Tablet':'Desktop',cart:bag.map(i=>i.id),saved:saved.filter(product),view}
+ const snapshot=JSON.stringify([data.cart,data.saved])
+ if(lastSnapshot===snapshot&&!page&&!checkout)return
  lastSnapshot=snapshot
  pending=pending.then(()=>api('activity',data)).catch(()=>{lastSnapshot=''})
 }
@@ -22,9 +23,9 @@ async function dashboard(tab='overview'){
  }
  return
  }
- root.innerHTML='<h2>Studio</h2>'
- const stats=await api('stats',{})
- if(!location.hash.startsWith('#admin'))return
+ const requestHash=location.hash
+ const stats=await api('stats',{days:period})
+ if(location.hash!==requestHash)return
  const {sales,carts,traffic,activity}=stats
  const paid=orders.filter(o=>o.mode==='live'&&o.status==='captured')
  const test=orders.filter(o=>o.mode!=='live')
@@ -48,8 +49,8 @@ async function dashboard(tab='overview'){
  return [esc(p.name),a.views||0,a.viewers||0,carts.filter(c=>c.saved.includes(p.id)).length,a.adds||0,cart.length,cart.flatMap(c=>c.cart.filter(id=>id===p.id)).length,test.flatMap(o=>o.items.filter(i=>i.id===p.id)).length,sum(sold,'qty'),money(sum(sold,'amount')),notes.length? (sum(notes,'rating')/notes.length).toFixed(1)+' ★':'—']
  }).sort((a,b)=>b[1]-a[1])
  const table=(headers,body)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
- root.innerHTML=`<div class="bar"><h2>Acrylic Aura studio</h2><button onclick="logout()">Sign out</button></div>
- <div class="tabs">${['overview','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t}</a>`).join('')}</div><div id="workspace"></div>`
+ root.innerHTML=`<div class="studioShell"><aside><div class="bar"><h2>Acrylic Aura studio</h2><button onclick="logout()">Sign out</button></div>
+ <div class="tabs">${['overview','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
  const box=$('workspace')
  if(tab==='campaigns')return campaignEditor(box)
  if(tab==='products'){
@@ -60,14 +61,11 @@ async function dashboard(tab='overview'){
  else if(tab==='sales'){
  box.innerHTML='<button class="cta" onclick="recordSale()">Record offline sale</button><p>Only enter confirmed purchases. Test checkouts are excluded.</p>'+table(['Date','Product','Source','Pairs','Total',''],sales.map(s=>[new Date(s.created).toLocaleDateString(),esc(product(s.product)?.name||'Archived'),esc(s.source),s.qty,money(s.amount),s.online?'Online':`<button onclick="voidSale('${s.id}')">Void</button>`]))
  }else{
- box.innerHTML=`<div class="metrics">${Object.entries({'Visitors':sum(traffic,'visitors'),'With a cart':carts.filter(c=>c.cart.some(product)).length,'Pairs purchased':sum(sales,'qty'),'Sales':money(sum(sales,'amount')),'Razorpay net':money(online),'Paid orders':paid.length,'Test orders':test.length,'Test captured':money(test.filter(o=>o.status==='captured').reduce((n,o)=>n+o.total-o.refunded/100,0))}).map(([k,v])=>`<div>${k}<h2>${v}</h2></div>`).join('')}</div>
- <button class="pill" onclick="init()">Refresh</button>
- <h3>Acquisition</h3><p>First visit per browser, using utm_source or referring domain. Direct includes unknown traffic.</p>
- ${traffic.map(t=>`<div class="row"><b>${esc(t.source)}</b><meter max="${sum(traffic,'visitors')}" value="${t.visitors}"></meter>${t.visitors}</div>`).join('')||'No visits recorded.'}
- <h3>Product performance</h3><p>All time since tracking began. Carts and saves use the latest browser snapshot in the last 30 days. Includes recorded sales and live captures less refunds before fees. Partial refunds are allocated proportionally across items.</p>
+ box.innerHTML=insightView(stats,paid,test,sum)+`
+ <h3>Product performance · All time</h3><p>All time since tracking began. Carts and saves use the latest browser snapshot in the last 30 days. Includes recorded sales and live captures less refunds before fees. Partial refunds are allocated proportionally across items.</p>
  <input type="search" placeholder="Find a product" aria-label="Find a product">
  ${table(['Product','Views','Viewers','Saves','Adds','Cart users','Cart units','Test units','Purchased','Sales','Rating'],rows)}`
- box.querySelector('input').oninput=e=>box.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(e.target.value.toLowerCase()))
+ box.querySelector('input').oninput=e=>box.querySelectorAll('.scroll tbody tr').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(e.target.value.toLowerCase()))
  }
 }
 async function voidSale(id){if(confirm('Void this recorded sale?')){await api('void',{id});dashboard('sales')}}
@@ -185,4 +183,47 @@ function campaignEditor(box){
  }finally{box.inert=false}
  }
  draw()
+}
+
+function insightView(stats,paid,test,sum){
+ const {current:c,prior,series,now,start,recent,sources,devices,pages,products:popular}=stats.insights
+ const date=(ms,options)=>new Date(ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',...options})
+ const stamp=t=>date(t,period===1?{hour:'numeric',hour12:true}:{day:'numeric',month:'short'})
+ const inRange=o=>new Date(o.date||o.created).getTime()>=start
+ const live=paid.filter(inRange),tests=test.filter(inRange)
+ const offline=stats.sales.filter(s=>!s.online&&inRange(s))
+ const net=live.reduce((s,o)=>s+o.total-(o.refunded||0)/100,0)
+ const value=sum(offline,'amount')
+ const share=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—'
+ const tile=(title,v,note)=>`<div><span>${title}</span><strong>${v}</strong><small>${note}</small></div>`
+ function trend(label,key){
+ const change=c[key]-prior[key]
+ return tile(label,c[key],prior[key]?(change>=0?'+':'')+change+' vs previous period':'No previous activity')
+ }
+ const bars=(title,list,metric='visitors')=>{
+ const max=Math.max(1,...list.map(r=>r[metric]))
+ return `<section><h4>${title}</h4>${list.length?list.slice(0,7).map(r=>`<div class="rank"><span>${esc(r.label)}</span><b>${r[metric]}</b><i style="width:${100*r[metric]/max}%"></i></div>`).join(''):'<p>No activity recorded yet.</p>'}</section>`
+ }
+ const max=Math.max(1,...series.map(r=>r.visitors))
+ const currentCarts=stats.carts.filter(x=>x.cart.some(product))
+ const lifetime=sum(stats.traffic,'visitors')
+ return `<div class="insightHead"><div><small>SHOP ANALYTICS · IST</small><h2>Store overview</h2></div>
+ <select aria-label="Reporting period" onchange="period=+this.value;dashboard()">
+ ${[1,7,30,90].map(d=>`<option value="${d}" ${period===d?'selected':''}>${d===1?'Today':'Last '+d+' days'}</option>`).join('')}</select>
+ <button class="pill" onclick="init()">Refresh</button></div>
+ <p class="pulse">● ${recent} active in the last 5 minutes · Updated ${date(now,{hour:'2-digit',minute:'2-digit'})}</p>
+ <div class="metrics">
+ ${trend('Unique visitors','visitors')}${trend('Sessions started','sessions')}${trend('Page views','pages')}${tile('First-time visitors',c.first,share(c.first,c.visitors)+' of visitors')}
+ ${tile('Sales',money(net+value),'Online + recorded offline')}${tile('Paid orders',live.length,'Razorpay live')}${tile('Average paid order',live.length?money(Math.round(net/live.length)):'—','After refunds')}${tile('Items purchased',sum(offline,'qty')+live.reduce((a,o)=>a+o.items.length,0),'Online + offline')}
+ </div>
+ <div class="reports">
+ <section class="wideChart"><h4>Unique visitors by ${period===1?'hour':'day'}</h4>
+ <div class="plot">${series.map(r=>`<button title="${stamp(r.time)} · ${r.visitors} visitors · ${r.pages} views" aria-label="${stamp(r.time)}, ${r.visitors} visitors" onclick="this.parentNode.nextElementSibling.textContent=this.title" style="height:${100*r.visitors/max}%"></button>`).join('')}</div>
+ <small>Tap a bar for visitor and page counts</small><div class="bar"><small>${stamp(series[0].time)}</small><small>${stamp(series.at(-1).time)}</small></div></section>
+ <section><h4>Shopping activity</h4>${[['Visited',c.visitors],['Viewed a product',c.product],['Added to bag',c.added],['Opened checkout',c.checkout]].map(([label,n])=>`<div class="row">${label}<b>${n} · ${share(n,c.visitors)}</b></div>`).join('')}<p>Distinct browsers at each step. Steps can happen on separate visits.</p></section>
+ ${bars('Top sources · Visitors',sources)}${bars('Screen sizes · Visitors',devices)}${bars('Popular pages · Views',pages,'pages')}
+ ${bars('Top products · Views',popular.map(r=>({...r,label:product(r.label)?.name||'Archived product'})).sort((a,b)=>b.pages-a.pages),'pages')}
+ <section><h4>Payments</h4>${[['Razorpay net',money(net)],['Offline',money(value)],['Test orders',tests.length],['Test captured',money(tests.filter(o=>o.status==='captured').reduce((n,o)=>n+o.total-o.refunded/100,0))]].map(([label,v])=>`<div class="row">${label}<b>${v}</b></div>`).join('')}<p>By order date. Test orders are excluded from sales.</p></section>
+ <section><h4>Store snapshot</h4><div class="row">All-time visitors <b>${lifetime}</b></div><div class="row">Browsers with carts <b>${currentCarts.length}</b></div><div class="row">Saved items <b>${stats.carts.reduce((n,x)=>n+x.saved.filter(product).length,0)}</b></div><p>Cart and saved totals use the latest snapshot within 30 days.</p></section></div>
+ <details><summary>How visitors are counted</summary><p>One browser profile counts as one visitor. A session starts after 30 minutes without tracked activity. First-touch sources use utm_source or the referring domain. Direct includes unknown sources. Device groups use screen width. History starts when dated tracking was enabled. Earlier visits appear in lifetime totals only. Comparisons use the same elapsed time in the previous period.</p></details>`
 }

@@ -571,3 +571,32 @@ dt,dd{margin:0;padding:12px 14px;overflow-wrap:anywhere}dt{background:#fbe9f1;fo
 @media(max-width:600px){.pack{grid-template-columns:1fr;padding:22px}.pack img{max-width:210px;margin:auto}.info .bar strong{font-size:28px}}
 @media(max-width:960px){.reviewGrid{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:961px){#shopLove .quotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}}
+#page:has(.studioShell){width:96%;max-width:1600px}
+.studioShell{display:grid;grid-template-columns:190px minmax(0,1fr);gap:32px;font-size:15px}
+.studioShell aside{background:white;border:1px solid #eae5dd;border-radius:18px;padding:16px;align-self:start;position:sticky;top:12px}
+.studioShell aside .bar,.studioShell .tabs{flex-direction:column;align-items:stretch;gap:6px}
+.studioShell aside .bar h2{font-size:22px}
+.studioShell aside .bar button{text-align:left;font-size:14px;color:#866040}
+.studioShell .tabs a{border:none}
+.insightHead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.insightHead div{margin-right:auto}
+.insightHead select{width:auto;margin:0}
+.insightHead small{letter-spacing:1px}
+.pulse{color:#29744e;font-size:14px}
+.studioShell .metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.studioShell #workspace .metrics>div,.reports section{border:1px solid #eae5dd;background:white;border-radius:16px;padding:18px;box-shadow:0 3px 10px #3a261508;animation:none;transform:none}
+.metrics strong{display:block;font-size:clamp(22px,2vw,34px);letter-spacing:-.04em;margin:8px 0;overflow-wrap:anywhere}
+.studioShell small,.reports p{color:#73695f;font-size:13px}
+.reports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.reports h4{font-size:18px;margin:0 0 16px}
+.reports .row{padding:10px 0}
+.wideChart{grid-column:span 2}
+.plot{height:165px;display:flex;align-items:flex-end;gap:3px;background:repeating-linear-gradient(to top,#ece8e2 0 1px,transparent 1px 33px);margin:24px 0 10px}
+.plot button{flex:1;min-height:3px;background:#6553a8;border-radius:5px 5px 0 0;max-width:100%}
+.plot button:is(:hover,:focus){background:#eb744a}
+.rank{display:grid;grid-template-columns:1fr auto;gap:6px;margin:12px 0;overflow-wrap:anywhere}
+.rank i{grid-column:span 2;height:5px;border-radius:6px;background:#bf7839}
+.reports section:nth-child(even) i{background:#45836b}
+@media(max-width:1080px){.studioShell{display:block}.studioShell aside{position:static;margin-bottom:18px}.studioShell aside .bar,.studioShell .tabs{flex-direction:row;align-items:center}.studioShell .tabs{margin:10px 0 0}.reports{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){.studioShell .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.reports{display:block}.reports section{margin-bottom:12px}.studioShell #workspace .metrics>div{padding:12px}.insightHead div{width:100%}.plot{gap:1px}.studioShell .tabs a{padding:8px}.studioShell aside{padding:10px}}
+body:has(.studioShell) .wa{display:none}

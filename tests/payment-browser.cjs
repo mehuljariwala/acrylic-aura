@@ -18,7 +18,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
  await page.fill('.login input',fs.readFileSync('.admin','utf8'))
  await page.click('.login .cta')
  await page.waitForSelector('.metrics')
- const m=await page.innerText('.metrics')
+ const m=await page.innerText('.reports')
  console.log(m)
  assert.match(m,/Razorpay net\s*₹269/)
  }finally{await browser.close()}

@@ -151,6 +151,7 @@ function route(){
  const titles={admin:'Studio',search:'Search',shop:'Shop earrings',looks:'Lookbook'}
  document.querySelectorAll('#links a').forEach(a=>a.setAttribute('aria-current',a.hash===location.hash?'page':'false'))
  document.title='Acrylic Aura | '+(Object.hasOwn(titles,view)?titles[view]:'Personalised earrings')
+ if(view!=='admin'&&view!=='product')track(null,({shop:arg==='Saved'?'Saved':'Shop',looks:'Lookbook',search:'Search',blogs:'Blog',blog:'Blog',about:'About',contact:'Contact',wholesale:'Wholesale',faq:'FAQ',shipping:'Policies',privacy:'Policies',refunds:'Policies'})[view]||'Home')
  if(view==='admin')dashboard(arg)
  else if(view==='search')searchPage()
  else if(view==='looks')$('page').innerHTML='<h2>Shop the looks</h2><p>AI styling previews. Open a look to see the pair and original reference.</p><div class="related">'+products.filter(hasPortrait).sort((a,b)=>Number(!!newShoot(b))-Number(!!newShoot(a))).map(card).join('')+'</div>'
@@ -227,7 +228,7 @@ function reviewPanel(p,notes,average){
 }
 function pdp(p){
  if(!p){$('page').innerHTML='<h2>Pair unavailable</h2><a href="#shop/All">Browse all pairs</a>';return}
- track(p.id)
+ track(p.id,"Product")
  document.title=p.name+' | Acrylic Aura'
  const gallery=[[p.photo,p.photos?'Photo 1':p.model?'Pair · AI preview':'Pair'],...(p.photos||[]).map((s,i)=>[s,'Photo '+(i+2)])]
  if(newShoot(p))gallery.unshift([shootImage(p,'card'),'Acrylic Aura card · AI preview'],[shootImage(p,'portrait'),'Campaign · AI preview'])
@@ -450,6 +451,7 @@ function bagView(message=""){
 const field=(title,name,value='',type='text')=>`<label>${title}<input name="${name}" value="${esc(value)}" type="${type}" required></label>`
 function checkout(){
  if(shop.paymentMode==='unavailable')return show('<h2>Payments unavailable</h2><p>Your bag is saved on this device. Please try again later.</p>')
+ track(null,'',true)
  const demo=shop.paymentMode==='demo'
  const payment=sessionStorage.pendingPayment
  if(payment)return paymentResult(JSON.parse(payment))
