@@ -1,3 +1,4 @@
+import {validateSections} from './heatmaps.mjs'
 const week=7*86400000
 const actions=new Set(['Page','Scroll','Resume','Resize','Click','Product','Add to bag','Buy now','Save','Image','Navigation','Filter','Sort','Next look','Previous look','Open bag','Search','Details','Offer','Back','Shop','Look','Menu','Reviews','Button','Section','Heading','Price','Category','Logo','Footer'])
 const number=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max
@@ -11,14 +12,14 @@ export async function replay(db,path,b,admin,check){
  check(!admin&&b.consent===true&&typeof b.visitor==='string'&&number(b.at,Date.now())&&b.at>since&&number(b.seq,300)&&Array.isArray(b.events)&&b.events.length>0&&b.events.length<=20)
  const row=await db.prepare('SELECT page FROM journey WHERE visitor=? AND at=?').get(b.visitor,b.at)
  check(row?.page&&row.page!=='Order')
- const events=b.events.map(({ms,w,h,y,total,x,cy,action,boxes})=>{
+ const events=b.events.map(({ms,w,h,y,total,x,cy,action,boxes,sections})=>{
  check(number(ms,86400000)&&ms<=Date.now()-b.at+30000&&number(w,16000)&&w&&number(h,16000)&&h&&number(y,2000000)&&number(total,2000000)&&total>=h&&number(x,w)&&number(cy,h)&&actions.has(action))
  check(Array.isArray(boxes)&&boxes.length<=48)
  const layout=boxes.map(([name,l,t,width,height,img])=>{
  check(actions.has(name)&&[l,t,width,height].every(v=>Number.isInteger(v)&&Math.abs(v)<2000000))
  return [name,l,t,width,height,typeof img==='string'&&/^(?:old\/|look\/)?[a-zA-Z0-9_-]{1,48}\.(jpg|png)$/.test(img)?img:'']
  })
- return {ms,w,h,y,total,x,cy,action,boxes:layout,page:row.page}
+ return {ms,w,h,y,total,x,cy,action,boxes:layout,sections:validateSections(sections,check),page:row.page}
  })
  const data=JSON.stringify(events)
  check(data.length<=55000)

@@ -653,3 +653,18 @@ dialog.replaying{width:min(950px,100%)}
 #screen i{translate:-50% -50%;width:17px;height:17px;border:2px solid white;border-radius:50%;background:#fa275c;box-shadow:0 0 0 8px #fa275c55}
 @media(max-width:720px){.replayLayout{grid-template-columns:1fr}}
 footer .legal{padding-bottom:88px;flex-wrap:wrap}
+#workspace .heatFilters,.heatPair{max-width:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.heatFilters label{min-width:0}
+.heatPair{grid-template-columns:1.6fr 1fr}
+.heatPair section{background:white;border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}
+#workspace .heatPair h3{margin:0 0 4px}
+.heatPair small{display:block;min-height:36px}
+.heatCanvas,.heatBands{height:620px;position:relative;overflow:hidden;border-radius:10px;background:#f6f3fd}
+.zone{position:absolute;display:grid;place-items:center;border:1px solid #fff;overflow:hidden;background:#ded8ed88;font-size:12px;text-align:center;color:#49405d}
+.heatCanvas p{text-align:center;position:relative}
+.hotspot{position:absolute;translate:-50% -50%;width:48px;height:48px;border-radius:50%;opacity:calc(.3 + var(--power)*.7);background:radial-gradient(circle,#fc2442 5%,#ff903696 40%,transparent 72%);mix-blend-mode:multiply}
+.hotspot:hover,.hotspot:focus{outline:2px solid #482769;z-index:1}
+.heatBands button{display:flex;justify-content:space-between;width:100%;height:5%;align-items:center;padding:0 14px;font-size:13px;border-bottom:1px solid #ffffff59}
+.heatBands button:focus,.heatBands button:hover{box-shadow:inset 0 0 0 2px #352766}
+.heatContent{margin-bottom:26px}
+@media(max-width:740px){.heatPair{grid-template-columns:1fr}.heatPair small{min-height:28px}#workspace .heatFilters{grid-template-columns:1fr 1fr}}

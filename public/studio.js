@@ -58,8 +58,9 @@ async function dashboard(tab='overview'){
  }).sort((a,b)=>b[1]-a[1])
  const table=(headers,body)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
  root.innerHTML=`<div class="studioShell"><aside><div class="bar"><h2>Acrylic Aura studio</h2><button onclick="logout()">Sign out</button></div>
- <div class="tabs">${['overview','visitors','map','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t==="map"?"Live map":t==="visitors"?"Visitor feed":t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
+ <div class="tabs">${['overview','visitors','heatmaps','map','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t==="map"?"Live map":t==="visitors"?"Visitor feed":t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
  const box=$('workspace')
+ if(tab==='heatmaps')return mountHeatmaps(box)
  if(tab==='visitors')return mountFeed(box)
  if(tab==='map')return mountMap(box)
  if(tab==='campaigns')return campaignEditor(box)
@@ -462,6 +463,17 @@ function uiName(el){
  if(el.closest('[value="now"]'))return 'Buy now'
  return uiLabels.find(([selector])=>el.closest(selector))?.[1]||'Click'
 }
+// Numeric identifiers match the fixed list in heatmaps.mjs. No DOM text is captured.
+const zones=['header','.hero','.perks','#collections','.shelf:has(#fresh)','#shop','.personal','.shelf:has(#best)','.shelf:has(#budget)','#welcome','.lookLink','#story','footer','.product>section:first-child','.product>.info','#page>.split','#page>.pack','#page>.cards3','#page>.doc.wide','#reviews','#page>.related']
+function sectionBounds(w,h,y){
+ if(!/^#?(?:$|collections$|product\/)/.test(location.hash))return []
+ const height=document.documentElement.scrollHeight
+ const scale=n=>Math.max(0,Math.min(10000,Math.round(n*10000)))
+ return zones.flatMap((selector,id)=>{
+ const r=document.querySelector(selector)?.getBoundingClientRect()
+ return r?.height&&r.width?[[id,scale(r.left/w),scale((r.top+y)/height),scale(r.width/w),scale(r.height/height)]]:[]
+ })
+}
 function recordFrame(action,click){
  if(!capture||!replayAllowed()||modal.open||document.hidden||document.querySelector('iframe.razorpay-checkout-frame')||capture.seq>300)return
  const w=innerWidth,h=innerHeight,y=Math.max(0,Math.round(scrollY))
@@ -474,7 +486,7 @@ function recordFrame(action,click){
  boxes.push([uiName(el),...[r.left,r.top,r.width,r.height].map(Math.round),/^(?:look\/|old\/)?[\w-]{1,48}\.(jpg|png)$/.test(src)?src:''])
  if(boxes.length>=48)break
  }
- capture.events.push({ms:Math.round(performance.now()-capture.started),w,h,y,total:Math.max(h,document.documentElement.scrollHeight),x:click?.clientX||0,cy:click?.clientY||0,action,boxes})
+ capture.events.push({ms:Math.round(performance.now()-capture.started),w,h,y,total:Math.max(h,document.documentElement.scrollHeight),x:click?.clientX||0,cy:click?.clientY||0,action,boxes,sections:sectionBounds(w,h,y)})
  if(click||capture.events.length>=6)sendReplay(capture)
 }
 document.addEventListener('click',e=>{
@@ -550,4 +562,45 @@ async function playVisit(visitor,session){
  steps.onclick=e=>{if(e.target.dataset.step)seek(+e.target.dataset.step)}
  modal.addEventListener('close',()=>{pause();modal.classList.remove('replaying')},{once:true})
  paint(0)
+}
+
+function mountHeatmaps(root){
+ root.innerHTML=`<div class="bar"><h2>Heatmaps</h2><button class="pill">Refresh</button></div>
+ <form class="heatFilters">
+ <label>Page<select name="page"><option value="Home">Homepage</option><option value="Product">Product pages</option></select></label>
+ <label hidden>Product<select name="product"><option value="">All products</option>${products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+ <label>Screen<select name="device"><option value="">All widths</option><option>Mobile</option><option>Tablet</option><option>Desktop</option></select></label>
+ <label>Period<select name="hours"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option selected value="168">Last 7 days</option></select></label></form>
+ <p role="status"></p><div class="heatContent"></div>
+ <details><summary>How to read these numbers</summary><p>Only opted-in page views count. Dots group click positions relative to page width and height. Section outlines average recorded layouts. Filter by screen size and product for the closest match. Scroll reach counts views where the viewport bottom reached that depth, including jumps. A section counts as seen when a quarter of it or a quarter of the screen, whichever is smaller, was visible in a sample, or it was clicked. Click rate counts seen views with at least one click. Form fields and review content are excluded. Low clicks alone cannot show whether shoppers read or ignored content.</p></details>`
+ const form=root.querySelector('form'),status=root.querySelector('[role=status]'),result=root.querySelector('.heatContent')
+ const pct=(n,d)=>d?Math.round(100*n/d)+'%':'—'
+ let seq=0
+ async function refresh(){
+ const version=++seq
+ form.elements.product.parentElement.hidden=form.elements.page.value!=='Product'
+ status.textContent='Loading heatmaps…';result.innerHTML=''
+ try{
+ const query=Object.fromEntries(new FormData(form));query.hours=+query.hours
+ const {views,clicks,depth,sections,actions,heat,measured,truncated}=await api('heatmap',query)
+ if(version!==seq||!root.isConnected)return
+ if(!views){status.textContent='No opted-in page views for these filters yet. Try a longer time range.';return}
+ status.textContent=`${views} opted-in page views · ${clicks} clicks · ${pct(depth[9],views)} reached halfway · ${pct(depth[19],views)} reached the bottom`+(truncated?' · Recent sample only':'')
+ const peak=Math.max(1,...heat.map(x=>x[1]))
+ const scale=(s,k)=>100*s[k]/s.samples/10000
+ const outline=sections.map(s=>`<div class="zone" style="left:${scale(s,'l')}%;top:${scale(s,'t')}%;width:${scale(s,'w')}%;height:${scale(s,'h')}%">${s.name}</div>`).join('')
+ const hot=heat.map(([i,n])=>`<button class="hotspot" style="left:${(i%32+.5)*100/32}%;top:${(Math.floor(i/32)+.5)*100/80}%;--power:${Math.sqrt(n/peak)}" title="${n} click${n===1?"":"s"} · ${Math.round((i%32+.5)*100/32)}% across · ${Math.round((Math.floor(i/32)+.5)*100/80)}% down" aria-label="${n} clicks"></button>`).join('')
+ const scroll=depth.map((n,i)=>`<button style="background:rgba(103,75,192,${.04+.87*n/views});color:${n/views>.69?'white':'#261d38'}" title="${n} of ${views} views reached ${(i+1)*5}%"><span>${(i+1)*5}%</span><b>${pct(n,views)}</b></button>`).join('')
+ result.innerHTML=`<div class="heatPair"><section><h3>Click density</h3><small>Page layout · Red marks the busiest areas</small><div class="heatCanvas">${outline}${hot||'<p>No clicks recorded</p>'}</div></section>
+ <section><h3>Scroll reach</h3><small>Page depth · Share of views</small><div class="heatBands">${scroll}</div></section></div>
+ <p class="heatHint" aria-live="polite">Select a hotspot or scroll band for exact counts.</p>
+ <h3>Section engagement</h3><p>${measured} of ${views} views include section measurements.</p>
+ ${measured?`<div class="scroll"><table><thead><tr><th>Section</th><th>Seen / shown</th><th>Reach</th><th>Clicks</th><th>Click rate</th></tr></thead><tbody>${sections.map(s=>`<tr><td>${s.name}</td><td>${s.seen} / ${s.samples}</td><td>${pct(s.seen,s.samples)}</td><td>${s.clicks}</td><td>${pct(s.clicked,s.seen)}</td></tr>`).join('')}</tbody></table></div>`:'<p>Section tracking starts with new visits.</p>'}
+ <h3>Clicked elements</h3>${actions.map(([label,n])=>`<div class="rank"><span>${esc(label)}</span><b>${n}</b><i style="width:${100*n/actions[0][1]}%"></i></div>`).join('')||'<p>No clicks recorded.</p>'}`
+ result.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{result.querySelector('.heatHint').textContent=btn.title})
+ }catch{if(version===seq)status.textContent='Could not load heatmaps. Try refreshing.'}
+ }
+ form.onchange=refresh
+ root.querySelector('button').onclick=refresh
+ refresh()
 }

@@ -1,3 +1,4 @@
+import {heatmap} from './heatmaps.mjs'
 import {replay} from './replay.mjs'
 import {geo,journeyReport,visitorFeed} from './journeys.mjs'
 import {connect} from './postgres.mjs'
@@ -94,6 +95,7 @@ export async function handle(req,res){
  }
  const b=JSON.parse(body)
  if(path==='/record'||path==='/playback')return send(await replay(db,path,b,admin,check))
+ if(path==='/heatmap'){check(admin,'Admin only');return send(await heatmap(db,b))}
  if(path==='/feed'){
  check(admin,'Admin only')
  return send(await visitorFeed(db,b))
