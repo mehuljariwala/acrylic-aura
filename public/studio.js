@@ -444,7 +444,6 @@ function beginReplay(page){
  sendReplay(capture)
  capture=null
  if(page==='Search'||user==='admin'||location.hash.startsWith('#admin'))return
- if(localStorage.auraReplay==null&&!navigator.globalPrivacyControl)$('replayChoice').hidden=false
  const state=capture={visitor:localStorage.acrylicAuraVisitor,started:performance.now(),events:[],seq:0}
  requestAnimationFrame(()=>{if(capture===state)recordFrame('Page')})
 }

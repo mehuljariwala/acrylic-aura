@@ -8,6 +8,8 @@ try{
  p.setDefaultTimeout(4500)
  p.on('request',r=>{if(r.url()===origin+'/record')records.push(r.postData())})
  await p.goto(origin+'/?utm_source=ReplayTest')
+ await p.waitForSelector(".tag");assert.equal(await p.isVisible("#replayChoice"),false)
+ await p.click("text=Replay preferences")
  await p.click('text=No thanks')
  await p.click('#poster')
  await p.waitForSelector('#buy')

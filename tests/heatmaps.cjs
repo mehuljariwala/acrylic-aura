@@ -7,6 +7,8 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
  p.setDefaultTimeout(5000)
  assert.equal((await fetch(origin+'/heatmap',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'})).status,400)
  await p.goto(origin)
+ await p.waitForSelector(".tag");assert.equal(await p.isVisible("#replayChoice"),false)
+ await p.click("text=Replay preferences")
  await p.click('text=Allow replay')
  await p.waitForSelector('.tag')
  await p.click('#poster')
