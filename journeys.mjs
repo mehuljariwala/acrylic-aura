@@ -86,6 +86,7 @@ export function visitorSessions(rows,now){
  else if(row.mode!=='live'){s.test=true;event.action='Test order'}
  else event.action='Payment · '+row.status
  }
+ if(Number(row.recorded))s.recorded=true
  s.events.push(event)
  s.stage=Math.max(s.stage,row.stage)
  s.state=s.paid?'Purchased':s.test?'Test order':now-s.last>=30*minute?'Dropped off':now-s.last<5*minute?'Active':'Idle'
@@ -113,8 +114,8 @@ export async function visitorFeed(db,b){
  }
  const selected=(!b.location||list.some(r=>r.id===b.id))&&typeof b.id==='string'&&/^[a-f0-9-]{36}$/.test(b.id)?b.id:list[0]?.id
  const status=db.postgres?"o.data::jsonb->>'status' status,o.data::jsonb->>'mode' mode":"json_extract(o.data,'$.status') status,json_extract(o.data,'$.mode') mode"
- const rows=!selected?[]:await db.prepare(`SELECT j.*,v.source,t.seconds,t.seen,${status} FROM journey j
+ const rows=!selected?[]:await db.prepare(`SELECT j.*,v.source,t.seconds,t.seen,CASE WHEN EXISTS(SELECT 1 FROM replays r WHERE r.visitor=j.visitor AND r.at=j.at AND r.at>=?) THEN 1 ELSE 0 END recorded,${status} FROM journey j
  JOIN visitors v ON v.id=j.visitor LEFT JOIN dwell t ON t.visitor=j.visitor AND t.at=j.at
- LEFT JOIN orders o ON o.id=j.receipt WHERE j.visitor=? AND j.at>=? ORDER BY j.at`).all(selected,since)
+ LEFT JOIN orders o ON o.id=j.receipt WHERE j.visitor=? AND j.at>=? ORDER BY j.at`).all(now-7*86400000,selected,since)
  return {now,list:b.location?list:list.slice(0,limit),more:!b.location&&list.length>limit,selected,sessions:visitorSessions(rows,now)}
 }

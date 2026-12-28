@@ -3,6 +3,7 @@ let period=7
 function track(view,page='',checkout=false,opened=false){
  if(user==='admin'||location.hash.startsWith('#admin'))return
  const visitor=localStorage.acrylicAuraVisitor ||= localStorage.kisuVisitor || crypto.randomUUID()
+ if(page)beginReplay(page)
  const ref=document.referrer?new URL(document.referrer).hostname:''
  const source=new URLSearchParams(location.search).get('utm_source')||(ref!==location.hostname&&ref)||'Direct'
  const data={visitor,source,page,checkout,bag:opened,device:innerWidth<700?'Mobile':innerWidth<1024?'Tablet':'Desktop',cart:bag.map(i=>i.id),saved:saved.filter(product),view}
@@ -10,9 +11,11 @@ function track(view,page='',checkout=false,opened=false){
  if(lastSnapshot===snapshot&&!page&&!checkout&&!opened)return
  lastSnapshot=snapshot
  stopClock()
+ const recording=page?capture:null
  const step=clock={visitor,ms:0,last:performance.now(),sent:0}
  pending=pending.then(()=>api('activity',data)).then(result=>{
  step.at=result.at
+ if(recording){recording.at=result.at;sendReplay(recording)}
  if(clock!==step)flushClock(step)
  }).catch(()=>{lastSnapshot=''})
 }
@@ -394,6 +397,7 @@ function mountFeed(root,scope=null){
  <p>${esc([s.source,locationText(s),s.device].filter(Boolean).join(' · '))}</p>
  <div class="visitStats"><div>Engaged time<b>${duration(s.measured?s.seconds:null)}</b></div><div>Furthest step<b>${s.furthest}</b></div></div>
  <p>${s.state==='Dropped off'?'Last action before drop-off':'Latest action'} · <b>${label(s.events.at(-1))}</b></p>
+ ${s.recorded?`<button class="pill" data-replay="${i}">▶ Replay visit</button>`:'<small>Replay unavailable</small>'}
  <ol>${s.events.map(e=>`<li><small>${date(e.at)}${e.seconds!=null?' · '+duration(e.seconds):''}</small><div>${e.product&&product(e.product)?photo(product(e.product)):''}${label(e)}</div></li>`).join('')}</ol></details>`).join('')
  }
  async function refresh(){
@@ -411,6 +415,10 @@ function mountFeed(root,scope=null){
  }catch{if(root.isConnected&&request===version)$('feedStatus').textContent='Could not refresh. Retrying in 15 seconds.'}
  if(root.isConnected&&request===version)timer=setTimeout(refresh,15000)
  }
+ $('trail').onclick=e=>{
+ const button=e.target.closest('[data-replay]')
+ if(button)playVisit(data.selected,data.sessions[Number(button.dataset.replay)])
+ }
  $('people').onclick=e=>{
  const btn=e.target.closest('[data-person]')
  if(btn){selected=btn.dataset.person;$('trail').textContent='Loading journey…';refresh();if(innerWidth<=740)$('trail').scrollIntoView({block:'start'})}
@@ -419,4 +427,127 @@ function mountFeed(root,scope=null){
  $('loadVisits').onclick=()=>{limit+=50;refresh()}
  $('reloadFeed').onclick=refresh
  refresh()
+}
+
+// Only fixed UI labels, geometry and local catalog filenames leave the page.
+let capture,scrollTimer
+const replayAllowed=()=>localStorage.auraReplay==='yes'&&user!=='admin'&&!/^#(admin|search)/.test(location.hash)
+function replayChoice(){ $('replayChoice').hidden=false; $('replayChoice').scrollIntoView() }
+function consentReplay(allow){
+ localStorage.auraReplay=allow?'yes':'no'
+ $('replayChoice').hidden=true
+ if(!allow){capture=null;return}
+ if(capture&&replayAllowed())recordFrame('Page')
+}
+function beginReplay(page){
+ sendReplay(capture)
+ capture=null
+ if(page==='Search'||user==='admin'||location.hash.startsWith('#admin'))return
+ if(localStorage.auraReplay==null&&!navigator.globalPrivacyControl)$('replayChoice').hidden=false
+ const state=capture={visitor:localStorage.acrylicAuraVisitor,started:performance.now(),events:[],seq:0}
+ requestAnimationFrame(()=>{if(capture===state)recordFrame('Page')})
+}
+function sendReplay(state){
+ if(!state?.at||!state.events.length||localStorage.auraReplay!=='yes'||state.seq>300)return
+ const {visitor,at}=state
+ while(state.events.length&&state.seq<=300){
+ const events=state.events.splice(0,8)
+ fetch('/record',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor,at,consent:true,seq:state.seq++,events})}).catch(()=>{})
+ }
+}
+const uiLabels=[
+ ['.card','Product'],['[data-save],.savePair','Save'],['#buy .cta','Add to bag'],['.thumbs button,.angleButton,#mainImage','Image'],['#poster','Look'],['.tile','Category'],['#filters button','Filter'],['#sort','Sort'],['#promo','Offer'],['.logo','Logo'],['[aria-label="Shopping bag"]','Open bag'],['[aria-label="Next look"]','Next look'],['[aria-label="Previous look"]','Previous look'],['[aria-label="Search"]','Search'],['.menu','Menu'],['#reviews','Reviews'],['summary','Details'],['.cta','Shop'],['a,nav','Navigation'],['button','Button'],['h1,h2,h3','Heading'],['.price','Price'],['footer','Footer'],['img','Image']
+]
+function uiName(el){
+ if(el.closest('[value="now"]'))return 'Buy now'
+ return uiLabels.find(([selector])=>el.closest(selector))?.[1]||'Click'
+}
+function recordFrame(action,click){
+ if(!capture||!replayAllowed()||modal.open||document.hidden||document.querySelector('iframe.razorpay-checkout-frame')||capture.seq>300)return
+ const w=innerWidth,h=innerHeight,y=Math.max(0,Math.round(scrollY))
+ const boxes=[]
+ for(const el of document.querySelectorAll('header .logo,#promo,nav a,button,h1,h2,h3,.price,summary,footer,img')){
+ if(el.closest('dialog,#replayChoice,#reviews,.quotes,.studioShell,[contenteditable]'))continue
+ const r=el.getBoundingClientRect()
+ if(!r.width||!r.height||r.top>=h||r.bottom<=0||r.right<=0||r.left>=w||getComputedStyle(el).opacity==='0')continue
+ const src=el.tagName==='IMG'?el.getAttribute('src')||'':''
+ boxes.push([uiName(el),...[r.left,r.top,r.width,r.height].map(Math.round),/^(?:look\/|old\/)?[\w-]{1,48}\.(jpg|png)$/.test(src)?src:''])
+ if(boxes.length>=48)break
+ }
+ capture.events.push({ms:Math.round(performance.now()-capture.started),w,h,y,total:Math.max(h,document.documentElement.scrollHeight),x:click?.clientX||0,cy:click?.clientY||0,action,boxes})
+ if(click||capture.events.length>=6)sendReplay(capture)
+}
+document.addEventListener('click',e=>{
+ if(!e.isTrusted||!e.detail||e.target.closest('dialog,#replayChoice,input,select,textarea,label,[contenteditable],#reviews,.quotes'))return
+ recordFrame(uiName(e.target),e)
+},true)
+window.addEventListener('scroll',()=>{
+ if(!capture||!replayAllowed()||scrollTimer)return
+ scrollTimer=setTimeout(()=>{scrollTimer=null;recordFrame('Scroll')},220)
+},{passive:true})
+setInterval(()=>sendReplay(capture),4000)
+window.addEventListener('pagehide',()=>sendReplay(capture))
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sendReplay(capture);else recordFrame('Resume')})
+window.addEventListener('storage',e=>{if(e.key==='auraReplay'&&e.newValue!=='yes')capture=null})
+
+async function playVisit(visitor,session){
+ const events=await api('playback',{visitor,start:session.start,end:session.last})
+ if(!events.length)return show('<h2>Replay unavailable</h2><p>This recording may have expired.</p>')
+ const isClick=e=>!['Page','Scroll','Resize','Resume'].includes(e.action)
+ const depth=e=>Math.min(100,Math.round((e.y+e.h)/e.total*100))
+ const pages=new Map()
+ events.forEach(e=>pages.set(e.page,Math.max(pages.get(e.page)||0,depth(e))))
+ const clicks=events.filter(isClick)
+ show(`<h2>Visit replay</h2><p>Visitor ${esc(visitor.slice(0,8))} · ${session.state} · ${clicks.length} clicks</p>
+ <div class="replayLayout"><div><div id="screen"></div><p id="position"></p>
+ <input id="scrub" aria-label="Replay position" type="range" min="0" max="${events.length-1}" value="0">
+ <div class="bar"><button id="playPause">Play</button><button id="prevFrame">← Back</button><button id="nextFrame">Next →</button><select aria-label="Playback speed" id="pace"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div></div>
+ <section><b>Last recorded action</b><p>${esc(events.at(-1).page)} · ${esc(events.at(-1).action)} · ${depth(events.at(-1))}% depth</p>
+ <b>Furthest shopping step</b><p>${esc(session.furthest)}</p>
+ <b>Maximum depth by page type</b><p>${[...pages].map(([page,value])=>esc(page)+' '+value+'%').join(' · ')}</p>
+ <div id="steps">${events.map((e,i)=>`<button data-step="${i}">${esc(e.page)} · ${esc(e.action)} · ${depth(e)}%</button>`).join('')}</div></section></div>
+ <small>Reconstructed view. Long pauses are shortened. Private screens, forms and payment details are excluded. The last recorded action may precede the actual exit.</small>`)
+ modal.classList.add('replaying')
+ let index=0,timer
+ const screen=$('screen'),steps=$('steps')
+ function paint(i){
+ index=Math.min(events.length-1,Math.max(0,i))
+ const e=events[index]
+ screen.style.aspectRatio=e.w+'/'+e.h
+ screen.style.width='min(100%, '+(48*e.w/e.h)+'vh)'
+ screen.replaceChildren()
+ for(const [name,l,t,w,h,img] of e.boxes){
+ const el=document.createElement(img?'img':'span')
+ if(img)el.src='/'+img
+ else if(w>56&&h>22)el.textContent=name
+ Object.assign(el.style,{left:l/e.w*100+'%',top:t/e.h*100+'%',width:w/e.w*100+'%',height:h/e.h*100+'%'})
+ screen.append(el)
+ }
+ if(isClick(e)){
+ const dot=document.createElement('i')
+ dot.style.left=e.x/e.w*100+'%';dot.style.top=e.cy/e.h*100+'%'
+ screen.append(dot)
+ }
+ $('position').textContent=new Date(e.time).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+e.page+' · '+e.action+' · '+depth(e)+'% depth'
+ $('scrub').value=index
+ steps.querySelector('.current')?.classList.remove('current')
+ const button=steps.children[index]
+ button.classList.add('current')
+ steps.scrollTop=button.offsetTop-steps.clientHeight/2
+ }
+ function pause(){clearTimeout(timer);timer=null;if($('playPause'))$('playPause').textContent='Play'}
+ function advance(){
+ if(index===events.length-1)return pause()
+ $('playPause').textContent='Pause'
+ const wait=Math.max(260,Math.min(3000,events[index+1].time-events[index].time))/+$('pace').value
+ timer=setTimeout(()=>{paint(index+1);advance()},wait)
+ }
+ function seek(i){pause();paint(i)}
+ $('playPause').onclick=()=>{if(timer)return pause();if(index===events.length-1)paint(0);advance()}
+ $('prevFrame').onclick=()=>seek(index-1)
+ $('nextFrame').onclick=()=>seek(index+1)
+ $('scrub').oninput=e=>seek(+e.target.value)
+ steps.onclick=e=>{if(e.target.dataset.step)seek(+e.target.dataset.step)}
+ modal.addEventListener('close',()=>{pause();modal.classList.remove('replaying')},{once:true})
+ paint(0)
 }

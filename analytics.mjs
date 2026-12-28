@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto'
 export async function setup(db){
  await db.exec(`
+ CREATE TABLE IF NOT EXISTS replays(visitor TEXT,at BIGINT,seq INTEGER,data TEXT,PRIMARY KEY(visitor,at,seq));
+ CREATE INDEX IF NOT EXISTS replay_time ON replays(at);
  CREATE TABLE IF NOT EXISTS journey(visitor TEXT,at BIGINT,place TEXT,page TEXT,product TEXT,stage INTEGER,receipt TEXT);
  CREATE INDEX IF NOT EXISTS journey_time ON journey(at);
  CREATE INDEX IF NOT EXISTS journey_by_visitor ON journey(visitor,at);

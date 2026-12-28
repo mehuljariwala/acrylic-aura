@@ -151,7 +151,8 @@ function route(){
  const titles={admin:'Studio',search:'Search',shop:'Shop earrings',looks:'Lookbook'}
  document.querySelectorAll('#links a').forEach(a=>a.setAttribute('aria-current',a.hash===location.hash?'page':'false'))
  document.title='Acrylic Aura | '+(Object.hasOwn(titles,view)?titles[view]:'Personalised earrings')
- if(view==='admin')stopClock()
+ if(view==='admin'){stopClock();sendReplay(capture);capture=null}
+ if(view==='admin'||view==='search')$('replayChoice').hidden=true
  if(view!=='admin'&&view!=='product')track(null,({shop:arg==='Saved'?'Saved':'Shop',looks:'Lookbook',search:'Search',blogs:'Blog',blog:'Blog',about:'About',contact:'Contact',wholesale:'Wholesale',faq:'FAQ',shipping:'Policies',privacy:'Policies',refunds:'Policies'})[view]||'Home')
  if(view==='admin')dashboard(arg)
  else if(view==='search')searchPage()
@@ -516,6 +517,7 @@ function edit(i){
 }
 
 async function pay(r,d){
+ sendReplay(capture);capture=null
  if(!window.Razorpay)await new Promise((resolve,reject)=>{
  const script=document.createElement('script')
  script.src='https://checkout.razorpay.com/v1/checkout.js'

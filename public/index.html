@@ -18,6 +18,7 @@
 <button aria-label="Saved pairs" onclick="browse('Saved')"><svg id="like" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7-1 12 6 17-1 27 4 21 12Z"/></svg></button>
 <button onclick="bagView()" aria-label="Shopping bag"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 15H3Z M8 9V5a4 4 0 0 1 8 0v4"/></svg><span id="count">0</span></button>
 </nav></header>
+<aside id="replayChoice" hidden aria-label="Optional session replay"><b>Help improve the store?</b><p>Allow an anonymous replay of page layouts, clicks and scrolling for 7 days? Forms, private screens and payment details are excluded. <a href="#privacy">Privacy</a></p><button class="pill" onclick="consentReplay(false)">No thanks</button> <button class="pill" onclick="consentReplay(true)">Allow replay</button></aside>
 <main id="home">
 <section class="hero">
 <div class="wrap"><div class="copy">
@@ -53,7 +54,7 @@
 <nav aria-label="Information"><h2>Information</h2><a href="#shop/Earrings">Earrings &amp; Studs</a><a href="#shop/Personalised">Personalised</a><a href="#blogs">Blogs</a><a href="#about">About Us</a><a href="#faq">FAQ</a></nav>
 <nav aria-label="Need help"><h2>Need help</h2><a href="#contact">Contact Us</a><a href="#refunds">Refund and Returns Policy</a><a href="#shipping">Shipping Policy</a><a href="#privacy">Privacy Policy</a><a href="#wholesale">Wholesale</a></nav>
 <nav aria-label="Shop and follow"><h2>Shop &amp; follow</h2><button onclick="account()">My account</button><button onclick="offers()">Offers</button><a href="https://www.instagram.com/acrylicaura007/" target="_blank" rel="noopener">Instagram</a><a href="https://www.facebook.com/profile.php?id=61582706243380" target="_blank" rel="noopener">Facebook</a><a href="https://in.pinterest.com/acrylicaura2109" target="_blank" rel="noopener">Pinterest</a><a href="https://x.com/AcrylicAura1234" target="_blank" rel="noopener">X</a></nav>
-</div><div class="wrap legal"><span>© 2026 Acrylic Aura. All rights reserved.</span><button onclick="go('admin')">Studio admin</button></div></footer>
+</div><div class="wrap legal"><span>© 2026 Acrylic Aura. All rights reserved.</span><button onclick="replayChoice()">Replay preferences</button><button onclick="go('admin')">Studio admin</button></div></footer>
 <a class="wa" href="https://wa.me/919265165431" target="_blank" rel="noopener" aria-label="Need help? Chat with us on WhatsApp"><svg viewBox="0 0 24 24"><path d="M3 21l1.700-5A9 9 0 1 1 8 19.300z M8.500 8c0 4 3.500 7.500 7.500 7.500l.5-2-2.200-1-1 1c-1.200-.5-2.300-1.600-2.800-2.800l1-1-1-2.200z"/></svg><span>Need help?</span></a>
 <dialog aria-labelledby="title"><button class="close" aria-label="Close" onclick="modal.close()">×</button><div id="panel"></div><p id="error" role="alert"></p></dialog>
 <script src="/studio.js"></script><script src="/app.js"></script></body></html>

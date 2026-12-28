@@ -1,3 +1,4 @@
+import {replay} from './replay.mjs'
 import {geo,journeyReport,visitorFeed} from './journeys.mjs'
 import {connect} from './postgres.mjs'
 import {mode as gatewayMode,start,reconcile} from './payments.mjs'
@@ -92,6 +93,7 @@ export async function handle(req,res){
  return send(await reconcile(db,path,body,req.headers['x-razorpay-signature']))
  }
  const b=JSON.parse(body)
+ if(path==='/record'||path==='/playback')return send(await replay(db,path,b,admin,check))
  if(path==='/feed'){
  check(admin,'Admin only')
  return send(await visitorFeed(db,b))
