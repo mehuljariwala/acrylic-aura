@@ -1,1 +1,1 @@
-{"name":"acrylic-aura-studio","private":true,"type":"module","engines":{"node":"24.x"},"scripts":{"start":"node server.mjs"}}
+{"name":"acrylic-aura-studio","private":true,"type":"module","engines":{"node":"24.x"},"scripts":{"start":"node server.mjs"},"dependencies":{"pg":"^8.23.1"}}

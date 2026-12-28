@@ -1,6 +1,6 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 const {RAZORPAY_KEY_ID:key,RAZORPAY_KEY_SECRET:secret,RAZORPAY_WEBHOOK_SECRET:hook}=process.env
-export const mode=!key&&!secret&&!hook?'demo':key&&secret&&hook&&/^rzp_(test|live)_/.test(key)?key.split('_')[1]:'unavailable'
+export const mode=!key&&!secret?'demo':key&&secret&&hook&&/^rzp_(test|live)_/.test(key)?key.split('_')[1]:'unavailable'
 function requireTrue(ok){if(!ok)throw Error('Unable to verify payment. Check status before retrying.')}
 function verify(data,sig,password){
  requireTrue(password&&typeof sig==='string'&&/^[a-f0-9]{64}$/.test(sig))
@@ -32,8 +32,8 @@ export async function reconcile(db,path,body,sig){
  gateway=(await request('payments/'+pid)).order_id
  }
  }
- const read=()=>JSON.parse(db.prepare("SELECT data FROM orders WHERE json_extract(data,'$.gateway')=?").get(gateway||'')?.data||'null')
- const order=read()
+ const read=async()=>JSON.parse((await db.prepare(db.postgres?"SELECT data FROM orders WHERE data::jsonb->>'gateway'=?":"SELECT data FROM orders WHERE json_extract(data,'$.gateway')=?").get(gateway||''))?.data||'null')
+ const order=await read()
  if(!order&&path==='/webhook')return {}
  requireTrue(order&&order.mode===mode)
  if(path==='/verify'){
@@ -43,15 +43,18 @@ export async function reconcile(db,path,body,sig){
  const {items}=await request('orders/'+order.gateway+'/payments')
  const payments=items.filter(p=>p.order_id===gateway&&p.amount===order.total*100&&p.currency==='INR')
  const payment=['refunded','captured','authorized','failed'].map(s=>payments.find(p=>p.status===s)).find(Boolean)
- const latest=read()
+ for(let attempt=0;attempt<4;attempt++){
+ const latest=await read(),previous=JSON.stringify(latest)
  if(payment){
  const ranks=['pending','failed','authorized','captured','refunded']
  const refunded=payment.amount_refunded||0
  requireTrue(Number.isInteger(refunded)&&refunded>=0&&refunded<=payment.amount)
  if(ranks.indexOf(payment.status)>=ranks.indexOf(latest.status)&&refunded>=(latest.refunded||0)){
  Object.assign(latest,{status:payment.status,payment:payment.id,method:payment.method,refunded})
- db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(latest),order.id)
+ if(!(await db.prepare('UPDATE orders SET data=? WHERE id=? AND data=?').run(JSON.stringify(latest),order.id,previous)).changes)continue
  }
  }
  return {status:latest.status,total:latest.total,id:latest.id}
+}
+ throw Error("Concurrent payment update. Recheck status.")
 }

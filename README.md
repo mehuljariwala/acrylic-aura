@@ -68,3 +68,9 @@ Product pages are built from each description. The first line is the short intro
 The 42 imported products keep their source filenames in SQLite. The storefront requests hd- derivatives for product close-ups and high-density displays. Original photos remain in public/old. The 3 editorial covers and studio portrait are generated artwork. Small testimonial avatars are retained as customer references.
 
 The optional offline builder assets/build-hd.cjs uses sharp 0.35.6, onnxruntime-node 1.22.0 and the ONNX Model Zoo super-resolution-10.onnx model. Pass the local model filename as its first argument. It skips existing derivatives. No model or image dependencies are needed to serve the prebuilt files.
+
+## Hosted PostgreSQL
+
+Set DATABASE_URL in Vercel Production to a dedicated pooled PostgreSQL connection with TLS. Redeploy to initialize empty tables and seed the 95 products. No local SQLite accounts, demo orders or edits are imported. Check shop settings and pricing before launch. Sessions expire in 24 hours. Production requires the database and all three Razorpay variables. Without either API key the site is a demo. Use a separate test database for test credentials.
+
+The production webhook URL is https://acrylic-aura-studio.vercel.app/webhook. Register the same dedicated webhook secret in Razorpay and Vercel. Verify a captured payment and a refund in the merchant dashboard against Studio. Do not run development tests against production databases.

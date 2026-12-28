@@ -449,6 +449,7 @@ function bagView(message=""){
 }
 const field=(title,name,value='',type='text')=>`<label>${title}<input name="${name}" value="${esc(value)}" type="${type}" required></label>`
 function checkout(){
+ if(shop.paymentMode==='unavailable')return show('<h2>Payments unavailable</h2><p>Your bag is saved on this device. Please try again later.</p>')
  const demo=shop.paymentMode==='demo'
  const payment=sessionStorage.pendingPayment
  if(payment)return paymentResult(JSON.parse(payment))

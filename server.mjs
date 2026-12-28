@@ -1,4 +1,5 @@
-import {mode,start,reconcile} from './payments.mjs'
+import {connect} from './postgres.mjs'
+import {mode as gatewayMode,start,reconcile} from './payments.mjs'
 import {setup} from './analytics.mjs'
 import {products} from './catalog.mjs'
 import {products as oldSite} from './old-site.mjs'
@@ -7,13 +8,17 @@ import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scryptSync,randomUUID} from 'node:crypto'
 import {readFileSync,existsSync,writeFileSync} from 'node:fs'
 const hosted=Boolean(process.env.VERCEL)
-const db=new DatabaseSync(hosted?':memory:':process.env.DB||'shop.sqlite')
-db.exec('CREATE TABLE IF NOT EXISTS shop(data TEXT); CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,hash TEXT); CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,owner TEXT,data TEXT)')
+const persistent=Boolean(process.env.DATABASE_URL)
+const mode=hosted&&!persistent&&gatewayMode!=='demo'?'unavailable':gatewayMode
+const db=persistent?await connect(process.env.DATABASE_URL,[...products,...oldSite]):new DatabaseSync(hosted?':memory:':process.env.DB||'shop.sqlite')
+if(!persistent)db.exec('CREATE TABLE IF NOT EXISTS shop(data TEXT); CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,hash TEXT); CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,owner TEXT,data TEXT)')
 const shoots=Object.fromEntries(oldSite.flatMap(p=>{
  const key=p.photo.split('/')[1].split('-')[0]
  return ['portrait'].every(kind=>existsSync('public/old/'+key+'-'+kind+'.jpg'))?[[p.id,key]]:[]
 }))
-const analytics=setup(db)
+const analytics=await setup(db)
+await db.exec('CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,account TEXT,expires BIGINT)')
+if(!persistent){
 const get=()=>JSON.parse(db.prepare('SELECT data FROM shop').get()?.data||'null')
 if(get()?.rev===1 && get().products.length===17 && get().products[0].photo==='15.jpg'){
  db.prepare('UPDATE shop SET data=?').run(JSON.stringify({...get(),products,rev:2}))
@@ -37,14 +42,16 @@ if(step<2){
  db.prepare('UPDATE shop SET data=?').run(JSON.stringify({...shop,rev:shop.rev+1}))
  db.exec('ALTER TABLE reviews ADD COLUMN name TEXT; ALTER TABLE reviews ADD COLUMN created INTEGER; PRAGMA user_version=2')
 }
+}
+const get=async()=>JSON.parse((await db.prepare('SELECT data FROM shop').get()).data)
 if(!hosted&&!existsSync('.admin'))writeFileSync('.admin',randomBytes(16).toString('hex'),{mode:0o600})
-const secret=hosted?process.env.ADMIN_KEY:readFileSync('.admin','utf8').trim(),sessions=new Map()
+const secret=hosted?process.env.ADMIN_KEY:readFileSync('.admin','utf8').trim()
 function check(ok,message='Check your details'){if(!ok)throw Error(message)}
 const valid=(v,n=200)=>typeof v==='string'&&v.trim()&&v.length<=n
 const port=Number(process.env.PORT||4380)
 export async function handle(req,res){
  try{
- if(hosted&&mode!=='demo')throw Error('Hosted demo requires durable storage before payment activation')
+
  const path=req.url.split('?')[0]
  res.setHeader('Cache-Control','no-store')
  if(/^\/(?:look\/(?:campaign|(?:pair|wear|c|style|angle|card)\d{2})|[1-9]|hero|1[0-7])\.jpg$/.test(path)){
@@ -64,33 +71,42 @@ export async function handle(req,res){
  }
  res.setHeader('Content-Type','application/json')
  const send=x=>res.end(JSON.stringify(x))
- const key=req.headers.cookie?.match(/(?:^|; )sid=([^;]+)/)?.[1],user=sessions.get(key)
+ const key=req.headers.cookie?.match(/(?:^|; )sid=([^;]+)/)?.[1],user=key?(await db.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').get(key,Date.now()))?.account:null
  const admin=user==='admin'
- if(path==='/banner')return send(publicBanner(get()))
- if(path==='/shop')return send({...get(),shoots,banner:admin?get().banner:publicBanner(get()),paymentMode:mode,reviews:db.prepare(`SELECT product,rating,body,name,created,EXISTS(SELECT 1 FROM orders o,json_each(o.data,'$.items') i WHERE o.owner=reviews.owner AND json_extract(o.data,'$.status')='captured' AND json_extract(i.value,'$.id')=reviews.product) verified FROM reviews ORDER BY rowid DESC`).all(),user,orders:!user?[]:db.prepare('SELECT data FROM orders WHERE owner=? OR ?=1 ORDER BY rowid DESC').all(user,+admin).map(r=>JSON.parse(r.data))})
+ if(path==='/banner')return send(publicBanner(await get()))
+ if(path==='/shop'){
+ const catalog=await get()
+ const verified=persistent?"EXISTS(SELECT 1 FROM orders o,jsonb_array_elements(o.data::jsonb->'items') i WHERE o.owner=reviews.owner AND o.data::jsonb->>'status'='captured' AND o.data::jsonb->>'mode'='live' AND i->>'id'=reviews.product)":"EXISTS(SELECT 1 FROM orders o,json_each(o.data,'$.items') i WHERE o.owner=reviews.owner AND json_extract(o.data,'$.status')='captured' AND json_extract(o.data,'$.mode')='live' AND json_extract(i.value,'$.id')=reviews.product)"
+ const reviews=await db.prepare(`SELECT product,rating,body,name,created,${verified} verified FROM reviews ORDER BY created DESC`).all()
+ const orders=!user?[]:(await db.prepare('SELECT data FROM orders WHERE owner=? OR ?=1 ORDER BY rowid DESC').all(user,+admin)).map(r=>JSON.parse(r.data))
+ return send({...catalog,shoots,banner:admin?catalog.banner:publicBanner(catalog),paymentMode:mode,reviews,user,orders})
+ }
  check(req.method==='POST'&&(path==='/webhook'||(req.headers.origin===(process.env.PUBLIC_ORIGIN||(hosted?'https://'+req.headers.host:'http://localhost:'+port))&&req.headers['content-type']==='application/json')))
  let body=''
  req.setEncoding('utf8')
  for await(const chunk of req){body+=chunk;check(body.length<48000000,'Catalog too large')}
- if(['/verify','/webhook','/status'].includes(path))return send(await reconcile(db,path,body,req.headers['x-razorpay-signature']))
- const b=JSON.parse(body),shop=get()
- if(['/stats','/activity','/sale','/void'].includes(path))return send(analytics(path,b,shop,admin,check))
- if(path==='/logout'){sessions.delete(key);return send({})}
+ if(['/verify','/webhook','/status'].includes(path)){
+ check(mode==='live'||mode==='test','Payments unavailable')
+ return send(await reconcile(db,path,body,req.headers['x-razorpay-signature']))
+ }
+ const b=JSON.parse(body),shop=await get(),previous=JSON.stringify(shop)
+ if(['/stats','/activity','/sale','/void'].includes(path))return send(await analytics(path,b,shop,admin,check))
+ if(path==='/logout'){await db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(key||'',Date.now());return send({})}
  if(path==='/login'){
  check(typeof b.email==='string'&&typeof b.password==='string'&&b.password.length<=200)
  const email=b.email.trim().toLowerCase()
  if(email==='admin')check(secret&&b.password===secret,'Invalid studio key')
  else{
  check(/^\S+@\S+\.\S+$/.test(email)&&valid(b.password)&&b.password.length>=8,'Enter email and at least 8 password characters')
- const row=db.prepare('SELECT hash FROM users WHERE email=?').get(email)
+ const row=await db.prepare('SELECT hash FROM users WHERE email=?').get(email)
  const salt=row?.hash.split('.')[0]||randomUUID()
  const hash=salt+'.'+scryptSync(b.password,salt,32).toString('hex')
- if(b.register){check(!row,'Account exists');db.prepare('INSERT INTO users VALUES (?,?)').run(email,hash)}
+ if(b.register){check(!row,'Account exists');await db.prepare('INSERT INTO users VALUES (?,?)').run(email,hash)}
  else check(row?.hash===hash,'Incorrect sign-in details')
  }
  const token=randomUUID()
- sessions.delete(key);sessions.set(token,email)
- res.setHeader('Set-Cookie','sid='+token+'; Path=/; HttpOnly; SameSite=Strict')
+ await db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(key||'',Date.now());await db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(token,email,Date.now()+86400000)
+ res.setHeader('Set-Cookie','sid='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400'+(hosted?'; Secure':''))
  return send({})
  }
  check(b.rev===shop.rev,'Catalog changed. Reload to review the latest prices.')
@@ -110,12 +126,12 @@ export async function handle(req,res){
  return {name:g.name.trim(),active:g.active,slides}
  })
  shop.banner={version:config.version+1,seconds:config.seconds,speed:config.speed,groups}
- db.prepare('UPDATE shop SET data=?').run(JSON.stringify(shop))
+ check((await db.prepare('UPDATE shop SET data=? WHERE data=?').run(JSON.stringify(shop),previous)).changes===1,'Catalog changed. Reload before saving.')
  return send(shop.banner)
  }
  if(path==='/review'){
  check(user&&!admin&&shop.products.some(p=>p.id===b.id)&&valid(b.body,600)&&valid(b.name,40)&&[1,2,3,4,5].includes(b.rating),'Check your review')
- db.prepare('INSERT OR REPLACE INTO reviews(product,owner,rating,body,name,created) VALUES (?,?,?,?,?,?)').run(b.id,user,b.rating,b.body.trim(),b.name.trim(),Date.now())
+ await db.prepare('INSERT INTO reviews(product,owner,rating,body,name,created) VALUES (?,?,?,?,?,?) ON CONFLICT(product,owner) DO UPDATE SET rating=excluded.rating,body=excluded.body,name=excluded.name,created=excluded.created').run(b.id,user,b.rating,b.body.trim(),b.name.trim(),Date.now())
  return send({})
  }
  if(path==='/save'){
@@ -128,7 +144,7 @@ export async function handle(req,res){
  if(banner)for(const group of banner.groups){
  group.slides=group.slides.filter(s=>b.products.some(p=>p.id===s.id&&validView(p,s.view)))
  }
- db.prepare('UPDATE shop SET data=?').run(JSON.stringify({banner,products:b.products,code:b.code,discount:b.discount,rev:b.rev+1}))
+ check((await db.prepare('UPDATE shop SET data=? WHERE data=?').run(JSON.stringify({banner,products:b.products,code:b.code,discount:b.discount,rev:b.rev+1}),previous)).changes===1,'Catalog changed. Reload before saving.')
  return send({})
  }
  check(path==='/order'&&!admin&&valid(b.email)&&/^\S+@\S+\.\S+$/.test(b.email)&&valid(b.address,500)&&valid(b.name)&&b.items.length>0&&b.items.length<=100)
@@ -145,9 +161,9 @@ export async function handle(req,res){
  check(mode!=='unavailable','Checkout configuration incomplete')
  const checkout=mode==='demo'?{}:total===0?{free:true}:await start(order)
  if(checkout.free)order.status='free'
- db.prepare('INSERT INTO orders VALUES (?,?,?)').run(id,user||null,JSON.stringify(order))
+ await db.prepare('INSERT INTO orders(id,owner,data) VALUES (?,?,?)').run(id,user||null,JSON.stringify(order))
  send({id,total,...checkout})
- }catch(e){res.writeHead(400);res.end(JSON.stringify({error:e.message}))}
+ }catch(e){if(e.code&&hosted){res.writeHead(503);return res.end(JSON.stringify({error:'Service unavailable. Please try again.'}))}res.writeHead(400);res.end(JSON.stringify({error:e.message}))}
 }
 if(!hosted)createServer(handle).listen(port,'127.0.0.1',()=>console.log('http://localhost:'+port))
 
