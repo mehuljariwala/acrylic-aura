@@ -614,3 +614,20 @@ body:has(.studioShell) .wa{display:none}
 .geoProducts .scroll{max-height:250px;margin-bottom:16px}
 .geoProducts td:first-child{white-space:normal;min-width:130px;max-width:220px}
 @media(max-width:950px){.geoBody{grid-template-columns:1fr}.geo{padding:12px}.geo .pill{padding:10px}}
+.feedLink{display:inline-block;margin-top:12px;color:#56469b;text-decoration:underline}
+.journeyGrid{display:grid;grid-template-columns:minmax(245px,1fr) 2fr;gap:18px;margin:20px 0}
+.journeyGrid section{background:white;border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0;overflow-wrap:anywhere}
+#people{max-height:65vh;overflow:auto;margin:12px 0}
+#people button{display:grid;text-align:left;width:100%;padding:14px 12px;border-bottom:1px solid var(--line);gap:5px}
+#people button[aria-pressed=true]{background:#eeeaff;border-radius:12px;color:#463889}
+#people span{font-size:14px}
+#trail details{border-top:1px solid var(--line);padding:16px 0}
+.journeyGrid summary{cursor:pointer;font-weight:600}
+.visitStats{display:flex;gap:28px;background:#f6f4ff;padding:14px;border-radius:12px}
+.visitStats b{display:block;font-size:17px}
+#trail ol{list-style:none;margin:20px 8px;padding:0;border-left:2px solid #d8d1ef}
+#trail li{padding:0 0 18px 20px;position:relative}
+#trail li:before{content:'';position:absolute;left:-6px;top:4px;width:10px;height:10px;border-radius:50%;background:#6853aa}
+#trail li div{display:flex;align-items:center;gap:10px;margin-top:5px}
+#trail img{width:48px;height:48px;object-fit:cover;border-radius:8px}
+@media(max-width:740px){.journeyGrid{grid-template-columns:1fr}#people{max-height:220px}}

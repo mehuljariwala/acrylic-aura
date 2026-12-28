@@ -3,6 +3,8 @@ export async function setup(db){
  await db.exec(`
  CREATE TABLE IF NOT EXISTS journey(visitor TEXT,at BIGINT,place TEXT,page TEXT,product TEXT,stage INTEGER,receipt TEXT);
  CREATE INDEX IF NOT EXISTS journey_time ON journey(at);
+ CREATE INDEX IF NOT EXISTS journey_by_visitor ON journey(visitor,at);
+ CREATE TABLE IF NOT EXISTS dwell(visitor TEXT,at BIGINT,seconds INTEGER,seen BIGINT,PRIMARY KEY(visitor,at));
  CREATE TABLE IF NOT EXISTS shop_events(visitor TEXT,at BIGINT,page TEXT,device TEXT,product TEXT,started INTEGER,firstseen INTEGER,added INTEGER,checkout INTEGER);
  CREATE INDEX IF NOT EXISTS events_time ON shop_events(at);
  CREATE TABLE IF NOT EXISTS visitors(id TEXT PRIMARY KEY,source TEXT,cart TEXT,saved TEXT,updated BIGINT);
@@ -15,26 +17,35 @@ export async function setup(db){
  if(admin)return {}
  check(/^[a-f0-9-]{36}$/.test(b.visitor)&&validList(b.cart)&&validList(b.saved))
  function validList(a){return Array.isArray(a)&&a.length<=500&&a.every(id=>ids.has(id))}
- const old=await db.prepare('SELECT cart,updated FROM visitors WHERE id=?').get(b.visitor)
+ const old=await db.prepare('SELECT cart,saved,updated FROM visitors WHERE id=?').get(b.visitor)
  const previous=JSON.parse(old?.cart||'[]')
  const source=String(b.source||'Direct').replace(/[^a-z0-9 ._-]/gi,'').slice(0,80)||'Direct'
  await db.prepare('INSERT INTO visitors VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET cart=excluded.cart,saved=excluded.saved,updated=excluded.updated').run(b.visitor,source,JSON.stringify(b.cart),JSON.stringify(b.saved),Date.now())
  const page=['Home','Product','Shop','Lookbook','Search','Blog','About','Contact','Wholesale','FAQ','Policies','Saved'].includes(b.page)?b.page:''
  const added=b.cart.some(id=>b.cart.filter(v=>v===id).length>previous.filter(v=>v===id).length)
  const started=!old||Date.now()-Number(old.updated)>=1800000
- if(page||added||b.checkout||started){
- const stage=b.checkout?3:added?2:ids.has(b.view)?1:0
- await db.prepare('INSERT INTO journey VALUES(?,?,?,?,?,?,?)').run(b.visitor,Date.now(),JSON.stringify(place||{}),page,ids.has(b.view)?b.view:null,stage,null)
- if(Math.random()<0.01)await db.prepare('DELETE FROM journey WHERE at<?').run(Date.now()-31*86400000)
+ const before=JSON.parse(old?.saved||'[]')
+ const change=(a,b)=>a.find(id=>a.filter(x=>x===id).length>b.filter(x=>x===id).length)
+ const addedId=change(b.cart,previous),removedId=change(previous,b.cart),savedId=change(b.saved,before),lostId=change(before,b.saved)
+ const action=b.checkout?'Checkout':added?'Added to bag':removedId?'Removed from bag':savedId?'Saved':lostId?'Unsaved':b.bag?'Opened bag':page
+ const item=addedId||removedId||savedId||lostId
  const device=['Mobile','Tablet','Desktop'].includes(b.device)?b.device:'Unknown'
- await db.prepare('INSERT INTO shop_events VALUES(?,?,?,?,?,?,?,?,?)').run(b.visitor,Date.now(),page,device,ids.has(b.view)?b.view:null,+started,+!old,+added,+!!b.checkout)
+ const at=Date.now()
+ if(action||started){
+ const stage=b.checkout?3:added?2:ids.has(b.view)?1:0
+ await db.prepare('INSERT INTO journey VALUES(?,?,?,?,?,?,?)').run(b.visitor,at,JSON.stringify({...place,action,item,device,source}),page,ids.has(b.view)?b.view:null,stage,null)
+ if(Math.random()<0.01){
+ await db.prepare('DELETE FROM journey WHERE at<?').run(at-31*86400000)
+ await db.prepare('DELETE FROM dwell WHERE at<?').run(at-31*86400000)
+ }
+ if(page||added||b.checkout||started)await db.prepare('INSERT INTO shop_events VALUES(?,?,?,?,?,?,?,?,?)').run(b.visitor,Date.now(),page,device,ids.has(b.view)?b.view:null,+started,+!old,+added,+!!b.checkout)
  }
  for(const id of new Set([...b.cart,b.view])){
  if(!ids.has(id))continue
  const count=a=>a.filter(x=>x===id).length
  await db.prepare('INSERT INTO engagement VALUES(?,?,?,?) ON CONFLICT(visitor,product) DO UPDATE SET views=engagement.views+excluded.views,adds=engagement.adds+excluded.adds').run(b.visitor,id,Number(id===b.view),Math.max(0,count(b.cart)-count(previous)))
  }
- return {}
+ return {at:action||started?at:null}
  }
  check(admin,'Admin only')
  if(path==='/sale'){

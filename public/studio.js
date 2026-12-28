@@ -1,15 +1,20 @@
 let pending=Promise.resolve(),lastSnapshot=''
 let period=7
-function track(view,page='',checkout=false){
+function track(view,page='',checkout=false,opened=false){
  if(user==='admin'||location.hash.startsWith('#admin'))return
  const visitor=localStorage.acrylicAuraVisitor ||= localStorage.kisuVisitor || crypto.randomUUID()
  const ref=document.referrer?new URL(document.referrer).hostname:''
  const source=new URLSearchParams(location.search).get('utm_source')||(ref!==location.hostname&&ref)||'Direct'
- const data={visitor,source,page,checkout,device:innerWidth<700?'Mobile':innerWidth<1024?'Tablet':'Desktop',cart:bag.map(i=>i.id),saved:saved.filter(product),view}
+ const data={visitor,source,page,checkout,bag:opened,device:innerWidth<700?'Mobile':innerWidth<1024?'Tablet':'Desktop',cart:bag.map(i=>i.id),saved:saved.filter(product),view}
  const snapshot=JSON.stringify([data.cart,data.saved])
- if(lastSnapshot===snapshot&&!page&&!checkout)return
+ if(lastSnapshot===snapshot&&!page&&!checkout&&!opened)return
  lastSnapshot=snapshot
- pending=pending.then(()=>api('activity',data)).catch(()=>{lastSnapshot=''})
+ stopClock()
+ const step=clock={visitor,ms:0,last:performance.now(),sent:0}
+ pending=pending.then(()=>api('activity',data)).then(result=>{
+ step.at=result.at
+ if(clock!==step)flushClock(step)
+ }).catch(()=>{lastSnapshot=''})
 }
 function studio(){go('admin/products')}
 async function dashboard(tab='overview'){
@@ -50,8 +55,9 @@ async function dashboard(tab='overview'){
  }).sort((a,b)=>b[1]-a[1])
  const table=(headers,body)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
  root.innerHTML=`<div class="studioShell"><aside><div class="bar"><h2>Acrylic Aura studio</h2><button onclick="logout()">Sign out</button></div>
- <div class="tabs">${['overview','map','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t==="map"?"Live map":t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
+ <div class="tabs">${['overview','visitors','map','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t==="map"?"Live map":t==="visitors"?"Visitor feed":t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
  const box=$('workspace')
+ if(tab==='visitors')return mountFeed(box)
  if(tab==='map')return mountMap(box)
  if(tab==='campaigns')return campaignEditor(box)
  if(tab==='products'){
@@ -213,7 +219,7 @@ function insightView(stats,paid,test,sum){
  <select aria-label="Reporting period" onchange="period=+this.value;dashboard()">
  ${[1,7,30,90].map(d=>`<option value="${d}" ${period===d?'selected':''}>${d===1?'Today':'Last '+d+' days'}</option>`).join('')}</select>
  <button class="pill" onclick="init()">Refresh</button></div>
- <p class="pulse">● ${recent} active in the last 5 minutes · Updated ${date(now,{hour:'2-digit',minute:'2-digit'})}</p>
+ <a href="#admin/visitors" class="feedLink">View visitor journeys →</a><p class="pulse">● ${recent} active in the last 5 minutes · Updated ${date(now,{hour:'2-digit',minute:'2-digit'})}</p>
  <div id="mapPanel"></div><div class="metrics">
  ${trend('Unique visitors','visitors')}${trend('Sessions started','sessions')}${trend('Page views','pages')}${tile('First-time visitors',c.first,share(c.first,c.visitors)+' of visitors')}
  ${tile('Sales',money(net+value),'Online + recorded offline')}${tile('Paid orders',live.length,'Razorpay live')}${tile('Average paid order',live.length?money(Math.round(net/live.length)):'—','After refunds')}${tile('Items purchased',sum(offline,'qty')+live.reduce((a,o)=>a+o.items.length,0),'Online + offline')}
@@ -307,4 +313,90 @@ function mountMap(root){
  picker.onchange=draw
  find('.geoHead button').onclick=()=>{picker.value='';draw()}
  update()
+}
+
+let clock,lastInteraction=performance.now(),focused=document.hasFocus()&&!document.hidden
+function tickClock(){
+ if(!clock)return
+ const time=performance.now()
+ if(focused)clock.ms+=Math.max(0,Math.min(time,lastInteraction+60000)-clock.last)
+ clock.last=time
+}
+function flushClock(step){
+ const seconds=Math.floor(step.ms/1000)
+ if(!step.at||seconds<=step.sent)return
+ step.sent=seconds
+ fetch('/dwell',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor:step.visitor,at:step.at,seconds})}).catch(()=>{})
+}
+function stopClock(){
+ if(!clock)return
+ tickClock();flushClock(clock);clock=null
+}
+for(const event of ['pointerdown','scroll','keydown','touchstart'])window.addEventListener(event,()=>{
+ tickClock();lastInteraction=performance.now()
+},{passive:true})
+function focusClock(){
+ tickClock();focused=document.hasFocus()&&!document.hidden
+ if(focused)lastInteraction=performance.now()
+ else if(clock)flushClock(clock)
+}
+document.addEventListener('visibilitychange',focusClock)
+window.addEventListener('blur',focusClock)
+window.addEventListener('focus',focusClock)
+window.addEventListener('pagehide',stopClock)
+setInterval(()=>{if(clock){tickClock();flushClock(clock)}},15000)
+
+function mountFeed(root){
+ root.innerHTML=`<div class="bar"><h2>Visitor feed</h2><button class="pill" id="reloadFeed">Refresh</button></div>
+ <p id="feedStatus" role="status">Loading visits…</p>
+ <div class="journeyGrid"><section><input id="findVisit" type="search" aria-label="Filter loaded visitors" placeholder="City, source or visitor ID"><div id="people"></div><button id="loadVisits" class="pill" hidden>Load more</button></section><section id="trail"></section></div>
+ <details><summary>How to read journeys</summary><p>Each visitor represents a browser profile over the last 30 days. Source is a campaign tag or referring domain. Direct includes unknown referrals. A visit is active for 5 minutes after the last signal. After 30 minutes without activity, an unpaid visit counts as a drop-off. We show both the last action and the furthest shopping step. Time is estimated from visible, focused tabs and pauses after a minute of inactivity. Short visits, older events and blocked signals may have no timing. Location is approximate.</p></details>`
+ let selected,limit=30,timer,version=0,data
+ const date=at=>new Date(at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Kolkata'})
+ const duration=n=>n==null?'Time unavailable':n<60?n+'s':Math.floor(n/60)+'m '+n%60+'s'
+ const locationText=s=>[s.city,s.country].filter(Boolean).join(', ')||'Unknown location'
+ const label=x=>esc(x.action)+(x.product?' · '+esc(product(x.product)?.name||'Archived product'):'')
+ function people(){
+ const filter=$('findVisit').value.toLowerCase()
+ const scroll=$('people').scrollTop
+ $('people').innerHTML=data.list.filter(r=>[r.id.slice(0,8),r.source,locationText(r)].join(' ').toLowerCase().includes(filter)).map(r=>`
+ <button data-person="${esc(r.id)}" aria-pressed="${r.id===selected}"><b>${data.now-r.last<300000?'🟢 ':''}Visitor ${esc(r.id.slice(0,8))}</b>
+ <small>${date(r.last)}</small><span>${esc(locationText(r))} · ${esc(r.source)}</span><span>${label(r)}</span></button>`).join('')||'<p>No matching visitors.</p>'
+ $('people').scrollTop=scroll
+ $('loadVisits').hidden=!data.more||limit>=500
+ }
+ function trail(){
+ const sessions=data.sessions
+ if(!sessions.length){$('trail').innerHTML='<p>No sessions recorded yet.</p>';return}
+ const opened=[...$('trail').querySelectorAll('details[open]')].map(d=>d.dataset.start)
+ $('trail').innerHTML=`<h3>Visitor ${esc(selected.slice(0,8))}</h3><p>${sessions.length} ${sessions.length===1?'visit':'visits'} in 30 days · <b>${duration(sessions.some(s=>s.measured)?sessions.reduce((a,s)=>a+s.seconds,0):null)}</b> measured across visits</p>`+sessions.map((s,i)=>`
+ <details data-start="${s.start}" ${!i||opened.includes(String(s.start))?'open':''}><summary>${date(s.start)} · ${s.state}</summary>
+ <p>${esc([s.source,locationText(s),s.device].filter(Boolean).join(' · '))}</p>
+ <div class="visitStats"><div>Engaged time<b>${duration(s.measured?s.seconds:null)}</b></div><div>Furthest step<b>${s.furthest}</b></div></div>
+ <p>${s.state==='Dropped off'?'Last action before drop-off':'Latest action'} · <b>${label(s.events.at(-1))}</b></p>
+ <ol>${s.events.map(e=>`<li><small>${date(e.at)}${e.seconds!=null?' · '+duration(e.seconds):''}</small><div>${e.product&&product(e.product)?photo(product(e.product)):''}${label(e)}</div></li>`).join('')}</ol></details>`).join('')
+ }
+ async function refresh(){
+ clearTimeout(timer)
+ if(!root.isConnected||user!=='admin')return
+ const request=++version
+ try{
+ if(!document.hidden){
+ const result=await api('feed',{id:selected,limit})
+ if(request!==version||!root.isConnected)return
+ data=result;selected=result.selected
+ $('feedStatus').textContent='Last 30 days · '+date(data.now)+' IST · Refreshes every 15s'
+ people();trail()
+ }
+ }catch{if(root.isConnected)$('feedStatus').textContent='Could not refresh. Retrying in 15 seconds.'}
+ if(root.isConnected&&request===version)timer=setTimeout(refresh,15000)
+ }
+ $('people').onclick=e=>{
+ const btn=e.target.closest('[data-person]')
+ if(btn){selected=btn.dataset.person;$('trail').textContent='Loading journey…';refresh()}
+ }
+ $('findVisit').oninput=()=>{if(data)people()}
+ $('loadVisits').onclick=()=>{limit+=50;refresh()}
+ $('reloadFeed').onclick=refresh
+ refresh()
 }

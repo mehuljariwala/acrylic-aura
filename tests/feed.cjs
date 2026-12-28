@@ -1,0 +1,27 @@
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict')
+;(async()=>{
+ const b=await chromium.launch({channel:'chrome'})
+ try{
+ const origin='http://localhost:4384'
+ const p=await b.newPage()
+ p.setDefaultTimeout(5000)
+ assert.equal((await fetch(origin+'/feed',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'})).status,400)
+ await p.goto(origin+'/?utm_source=SampleCampaign#product/10000000-0000-4000-8000-000000000055')
+ await p.waitForSelector('#buy')
+ await p.waitForTimeout(2300)
+ await p.click('#buy .cta')
+ await p.click('text=Guest checkout')
+ await p.waitForTimeout(500)
+ const a=await b.newPage({viewport:{width:390,height:850}})
+ a.setDefaultTimeout(5000)
+ await a.goto(origin+'/#admin/visitors')
+ await a.fill('.login input',fs.readFileSync('.admin','utf8'))
+ await a.click('.login button')
+ await a.locator('#people button').filter({hasText:'SampleCampaign'}).first().click()
+ await a.waitForSelector('#trail ol')
+ const t=await a.innerText('#trail')
+ console.log(t.slice(0,450))
+ assert(t.includes('Berry Crush')&&t.includes('Checkout')&&t.includes('Added to bag')&&/Engaged time\s*\d+s/.test(t))
+ assert.equal(await a.evaluate(()=>document.body.scrollWidth),390)
+ }finally{await b.close()}
+})()

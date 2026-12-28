@@ -151,6 +151,7 @@ function route(){
  const titles={admin:'Studio',search:'Search',shop:'Shop earrings',looks:'Lookbook'}
  document.querySelectorAll('#links a').forEach(a=>a.setAttribute('aria-current',a.hash===location.hash?'page':'false'))
  document.title='Acrylic Aura | '+(Object.hasOwn(titles,view)?titles[view]:'Personalised earrings')
+ if(view==='admin')stopClock()
  if(view!=='admin'&&view!=='product')track(null,({shop:arg==='Saved'?'Saved':'Shop',looks:'Lookbook',search:'Search',blogs:'Blog',blog:'Blog',about:'About',contact:'Contact',wholesale:'Wholesale',faq:'FAQ',shipping:'Policies',privacy:'Policies',refunds:'Policies'})[view]||'Home')
  if(view==='admin')dashboard(arg)
  else if(view==='search')searchPage()
@@ -444,6 +445,7 @@ function editItem(id,index){
 function offers(){show(`<h2>Offers</h2>${shop.discount?`<p>Save ${shop.discount}% on your entire bag with ${shop.code}.</p><button class="cta" onclick="coupon=shop.code;bagView()">Apply ${shop.code}</button>`:'<p>No current offers.</p>'}`)}
 function total(){return money(Math.round(bag.reduce((s,i)=>s+product(i.id).price,0)*(100-(coupon?shop.discount:0))/100))}
 function bagView(message=""){
+ if(!message)track(null,"",false,true)
  show(`<h2>Your bag</h2>${message?`<p class="notice" role="status">${message}</p>`:""}${bag.map((i,j)=>{const p=product(i.id);return `<div class="row">${photo(p)}<div class="grow">${esc(p.name)}<p>${esc([i.finish,i.text].filter(Boolean).join(' · '))} · ${money(p.price)} ${esc(unit(p))}</p><button onclick="detail('${p.id}',${j})">Edit pair</button></div><button onclick="bag.splice(${j},1);render();bagView()">Remove</button></div>`}).join('')||'<p>Your bag is empty. Choose a pair to get started.</p>'}
  ${coupon?`<div class="row">${coupon} applied <button onclick="coupon='';bagView()">Remove</button></div>`:shop.discount?'<form class="row"><input name="code" placeholder="Coupon code" aria-label="Coupon code" required><button class="cta" style="width:90px;margin:0">Apply</button></form>':''}
  ${bag.length?`<h3>Total ${total()}</h3>${user==='admin'?'<p>Sign out of the studio to shop.</p>':`<button class="cta" onclick="checkout()">${user?'Checkout':'Guest checkout'}</button>${user?'':'<button onclick="account()">Sign in or register</button>'}`}`:''}<p><button onclick="modal.close()">Continue shopping</button></p>`,d=>{if(d.code.trim().toUpperCase()!==shop.code)throw Error('Invalid coupon');coupon=shop.code;bagView()})

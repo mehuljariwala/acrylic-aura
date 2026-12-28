@@ -55,3 +55,49 @@ export async function journeyReport(db,hours){
  const events=await db.prepare(`SELECT j.*,CASE WHEN ${paid} THEN 1 ELSE 0 END paid FROM journey j LEFT JOIN orders o ON o.id=j.receipt WHERE j.at>=? ORDER BY j.at`).all(since-30*minute)
  return {now,locations:journeys(events,now,since)}
 }
+
+// A browser may have several independent sessions in the retention window.
+export function visitorSessions(rows,now){
+ const sessions=[]
+ for(const row of rows){
+ const meta=JSON.parse(row.place),at=Number(row.at)
+ let s=sessions.at(-1)
+ if(!s||at-s.last>=30*minute){
+ s={start:at,last:at,source:meta.source||row.source,city:meta.city,country:meta.country,device:meta.device,events:[],seconds:0,measured:false,stage:0}
+ sessions.push(s)
+ }
+ const seconds=row.seconds==null?null:Number(row.seconds)
+ if(seconds!==null){s.measured=true;s.seconds+=seconds}
+ s.last=Math.max(s.last,at,Number(row.seen||0))
+ const action=meta.action||row.page||['Visit','Product','Added to bag','Checkout','Order submitted'][row.stage]
+ const event={at,action,seconds,product:meta.item||row.product}
+ if(row.receipt){
+ if(row.mode==='live'&&row.status==='captured'){s.paid=true;event.action='Payment captured'}
+ else if(row.mode!=='live'){s.test=true;event.action='Test order'}
+ else event.action='Payment · '+row.status
+ }
+ s.events.push(event)
+ s.stage=Math.max(s.stage,row.stage)
+ s.state=s.paid?'Purchased':s.test?'Test order':now-s.last>=30*minute?'Dropped off':now-s.last<5*minute?'Active':'Idle'
+ s.furthest=['Browsing','Product view','Bag','Checkout','Order submitted'][s.stage]
+ }
+ return sessions.reverse()
+}
+export async function visitorFeed(db,b){
+ const now=Date.now(),since=now-30*86400000
+ const limit=Math.min(500,Math.max(30,Number.isInteger(b.limit)?b.limit:30))
+ const visitors=await db.prepare(`SELECT j.visitor,j.at,j.page,j.stage,j.product,j.place,v.source,t.seen FROM journey j
+ JOIN (SELECT visitor,max(at) latest FROM journey WHERE at>=? GROUP BY visitor) x ON x.visitor=j.visitor AND x.latest=j.at
+ JOIN visitors v ON j.visitor=v.id LEFT JOIN dwell t ON t.visitor=j.visitor AND t.at=j.at
+ ORDER BY coalesce(t.seen,j.at) DESC LIMIT ?`).all(since,limit+1)
+ const list=[...new Map(visitors.map(r=>{
+ const meta=JSON.parse(r.place)
+ return [r.visitor,{id:r.visitor,last:Number(r.seen||r.at),city:meta.city,country:meta.country,source:meta.source||r.source,action:meta.action||r.page||'Visit',product:meta.item||r.product}]
+ })).values()]
+ const selected=typeof b.id==='string'&&/^[a-f0-9-]{36}$/.test(b.id)?b.id:list[0]?.id
+ const status=db.postgres?"o.data::jsonb->>'status' status,o.data::jsonb->>'mode' mode":"json_extract(o.data,'$.status') status,json_extract(o.data,'$.mode') mode"
+ const rows=!selected?[]:await db.prepare(`SELECT j.*,v.source,t.seconds,t.seen,${status} FROM journey j
+ JOIN visitors v ON v.id=j.visitor LEFT JOIN dwell t ON t.visitor=j.visitor AND t.at=j.at
+ LEFT JOIN orders o ON o.id=j.receipt WHERE j.visitor=? AND j.at>=? ORDER BY j.at`).all(selected,since)
+ return {now,list:list.slice(0,limit),more:list.length>limit,selected,sessions:visitorSessions(rows,now)}
+}

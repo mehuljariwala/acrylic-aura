@@ -1,4 +1,4 @@
-import {geo,journeyReport} from './journeys.mjs'
+import {geo,journeyReport,visitorFeed} from './journeys.mjs'
 import {connect} from './postgres.mjs'
 import {mode as gatewayMode,start,reconcile} from './payments.mjs'
 import {setup} from './analytics.mjs'
@@ -91,7 +91,20 @@ export async function handle(req,res){
  check(mode==='live'||mode==='test','Payments unavailable')
  return send(await reconcile(db,path,body,req.headers['x-razorpay-signature']))
  }
- const b=JSON.parse(body),shop=await get(),previous=JSON.stringify(shop)
+ const b=JSON.parse(body)
+ if(path==='/feed'){
+ check(admin,'Admin only')
+ return send(await visitorFeed(db,b))
+ }
+ if(path==='/dwell'){
+ const {visitor,at,seconds}=b,now=Date.now()
+ check(!admin&&typeof visitor==='string'&&Number.isSafeInteger(at)&&at>now-86400000&&Number.isInteger(seconds)&&seconds>=0&&seconds<=(now-at)/1000+10)
+ await db.prepare(`INSERT INTO dwell(visitor,at,seconds,seen)
+ SELECT visitor,at,?,? FROM journey WHERE visitor=? AND at=?
+ ON CONFLICT(visitor,at) DO UPDATE SET seconds=excluded.seconds,seen=excluded.seen WHERE dwell.seconds<excluded.seconds`).run(seconds,now,visitor,at)
+ return send({})
+ }
+ const shop=await get(),previous=JSON.stringify(shop)
  if(path==='/map'){
  check(admin,'Admin only')
  return send(await journeyReport(db,[1,24,168,720].includes(b.hours)?b.hours:24))

@@ -2,5 +2,5 @@
   "framework": null,
   "outputDirectory": "public",
   "functions": {"api/index.mjs":{"includeFiles":"public/old/*-portrait.jpg"}},
-  "rewrites":[{"source":"/:route(shop|banner|activity|map|login|logout|stats|order|save|banner-save|review|sale|void|webhook|verify|status)","destination":"/api/index?route=:route"}]
+  "rewrites":[{"source":"/:route(shop|banner|activity|feed|dwell|map|login|logout|stats|order|save|banner-save|review|sale|void|webhook|verify|status)","destination":"/api/index?route=:route"}]
 }

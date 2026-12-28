@@ -13,3 +13,16 @@ assert.deepEqual(result.exits,[0,0,1,1,0])
 assert.equal(result.paid,1)
 assert.deepEqual(result.items.pair,{views:2,active:1,exits:1})
 console.log('Journeys PASS')
+const {visitorSessions}=await import('../journeys.mjs')
+const timeline=visitorSessions([
+ {at:now-7200000,place:'{}',page:'Product',stage:1,product:'A'},
+ {at:now-7100000,place:'{}',stage:2},
+ {at:now-50000,place:'{}',page:'Product',stage:1,seconds:12},
+ {at:now-20000,place:'{}',receipt:'order',stage:4,mode:'live',status:'captured'}
+],now)
+assert.equal(timeline.length,2)
+assert.equal(timeline[1].state,'Dropped off')
+assert.equal(timeline[1].measured,false)
+assert.equal(timeline[1].furthest,'Bag')
+assert.equal(timeline[0].state,'Purchased')
+assert.equal(timeline[0].seconds,12)
