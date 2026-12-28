@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Acrylic Aura card layout</title>
+<style>
+body{margin:0;background:url(acrylic-aura.jpg) center/cover;height:100vh}
+img{position:absolute;left:18%;top:23%;width:64%;mix-blend-mode:multiply;filter:brightness(1.045);mask-image:linear-gradient(90deg,transparent,black 2%,black 98%,transparent),linear-gradient(transparent,black 2%,black 98%,transparent);mask-composite:intersect}
+</style>
+<img alt="Acrylic Aura earring pair">
+<script>
+if(/^#\d\d$/.test(location.hash))document.images[0].src='../public/look/pair'+location.hash.slice(1)+'.jpg'
+</script>

@@ -1,0 +1,8 @@
+.admin*
+.env*
+*.sqlite*
+before-*/
+tests/
+assets/
+node_modules/
+.git/
