@@ -50,8 +50,9 @@ async function dashboard(tab='overview'){
  }).sort((a,b)=>b[1]-a[1])
  const table=(headers,body)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
  root.innerHTML=`<div class="studioShell"><aside><div class="bar"><h2>Acrylic Aura studio</h2><button onclick="logout()">Sign out</button></div>
- <div class="tabs">${['overview','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
+ <div class="tabs">${['overview','map','campaigns','products','sales','orders','offers'].map(t=>`<a class="pill ${tab===t?'selected':''}" href="#admin/${t}">${t==="map"?"Live map":t}</a>`).join('')}</div></aside><div id="workspace"></div></div>`
  const box=$('workspace')
+ if(tab==='map')return mountMap(box)
  if(tab==='campaigns')return campaignEditor(box)
  if(tab==='products'){
  box.innerHTML=`<button class="cta" onclick="edit()">+ Add product</button> <button class="pill" onclick="bulk()">Bulk upload</button><p>Drag rows or use arrows to change featured order.</p><input type="search" placeholder="Filter products" aria-label="Filter products">`+inventory()
@@ -65,6 +66,7 @@ async function dashboard(tab='overview'){
  <h3>Product performance · All time</h3><p>All time since tracking began. Carts and saves use the latest browser snapshot in the last 30 days. Includes recorded sales and live captures less refunds before fees. Partial refunds are allocated proportionally across items.</p>
  <input type="search" placeholder="Find a product" aria-label="Find a product">
  ${table(['Product','Views','Viewers','Saves','Adds','Cart users','Cart units','Test units','Purchased','Sales','Rating'],rows)}`
+ mountMap($('mapPanel'))
  box.querySelector('input').oninput=e=>box.querySelectorAll('.scroll tbody tr').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(e.target.value.toLowerCase()))
  }
 }
@@ -212,7 +214,7 @@ function insightView(stats,paid,test,sum){
  ${[1,7,30,90].map(d=>`<option value="${d}" ${period===d?'selected':''}>${d===1?'Today':'Last '+d+' days'}</option>`).join('')}</select>
  <button class="pill" onclick="init()">Refresh</button></div>
  <p class="pulse">● ${recent} active in the last 5 minutes · Updated ${date(now,{hour:'2-digit',minute:'2-digit'})}</p>
- <div class="metrics">
+ <div id="mapPanel"></div><div class="metrics">
  ${trend('Unique visitors','visitors')}${trend('Sessions started','sessions')}${trend('Page views','pages')}${tile('First-time visitors',c.first,share(c.first,c.visitors)+' of visitors')}
  ${tile('Sales',money(net+value),'Online + recorded offline')}${tile('Paid orders',live.length,'Razorpay live')}${tile('Average paid order',live.length?money(Math.round(net/live.length)):'—','After refunds')}${tile('Items purchased',sum(offline,'qty')+live.reduce((a,o)=>a+o.items.length,0),'Online + offline')}
  </div>
@@ -226,4 +228,83 @@ function insightView(stats,paid,test,sum){
  <section><h4>Payments</h4>${[['Razorpay net',money(net)],['Offline',money(value)],['Test orders',tests.length],['Test captured',money(tests.filter(o=>o.status==='captured').reduce((n,o)=>n+o.total-o.refunded/100,0))]].map(([label,v])=>`<div class="row">${label}<b>${v}</b></div>`).join('')}<p>By order date. Test orders are excluded from sales.</p></section>
  <section><h4>Store snapshot</h4><div class="row">All-time visitors <b>${lifetime}</b></div><div class="row">Browsers with carts <b>${currentCarts.length}</b></div><div class="row">Saved items <b>${stats.carts.reduce((n,x)=>n+x.saved.filter(product).length,0)}</b></div><p>Cart and saved totals use the latest snapshot within 30 days.</p></section></div>
  <details><summary>How visitors are counted</summary><p>One browser profile counts as one visitor. A session starts after 30 minutes without tracked activity. First-touch sources use utm_source or the referring domain. Direct includes unknown sources. Device groups use screen width. History starts when dated tracking was enabled. Earlier visits appear in lifetime totals only. Comparisons use the same elapsed time in the previous period.</p></details>`
+}
+
+let mapTimer
+function mountMap(root){
+ clearTimeout(mapTimer)
+ root.innerHTML=`<div class="geo"><div class="bar"><h3>Live visitor map</h3><select aria-label="Map time range"><option value="1">Last hour</option><option selected value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option></select></div>
+ <div class="geoHead"><select aria-label="Location"></select><button class="pill">All locations</button></div>
+ <div class="geoBody"><div class="atlas" role="group" aria-label="Visitor locations"></div><div class="geoInfo"></div></div>
+ <div class="geoStatus" role="status">Fetching activity…</div><div class="geoProducts"></div>
+ <details><summary>How to read this map</summary><p>Location is approximate, based on the first available network location per browser session. VPNs can change it. Unknown locations are included in totals. Green markers show activity within five minutes. Other markers show earlier sessions. A drop-off is the furthest stage reached after 30 minutes without tracked activity, excluding captured live purchases. Submitted orders without a live capture include demo checkouts. Product exits use the last product viewed, which may differ from the cart. Only visits since location tracking began are included.</p></details></div>`
+ const [range,picker]=root.querySelectorAll('select')
+ const find=selector=>root.querySelector(selector)
+ const region=new Intl.DisplayNames(['en'],{type:'region'})
+ const country=r=>r.country?region.of(r.country):'Unknown country'
+ const name=r=>(r.city||'Unknown city')+', '+country(r)
+ const key=r=>JSON.stringify([r.country,r.city,r.lat,r.lng])
+ let rows=[],seq=0
+ function draw(){
+ const selection=picker.value
+ const locations=rows.filter(r=>!selection||selection===key(r)||selection===r.country)
+ const sum=k=>locations.reduce((n,r)=>n+r[k],0)
+ const exits=['Browsing','Product view','Added to bag','Checkout','Order submitted'].map((label,i)=>[label,locations.reduce((n,r)=>n+r.exits[i],0)])
+ const lost=exits.reduce((n,r)=>n+r[1],0)
+ find('.geoInfo').innerHTML=`<b>${sum('active')} active · ${sum('sessions')} sessions</b>
+ <p>${sum('open')} open · ${sum('paid')} paid · ${lost} dropped off</p>
+ <strong>Where sessions ended</strong>
+ ${exits.map(([label,count])=>`<div class="rank"><span>${label}</span><b>${count}</b><i style="width:${lost?100*count/lost:0}%"></i></div>`).join('')}`
+ const atlas=find('.atlas')
+ atlas.innerHTML=''
+ rows.forEach(r=>{
+ if(r.lat==null||r.lng==null)return
+ const pin=document.createElement('button')
+ pin.className='geoPin'+(r.active?' recent':'')+(selection&&locations.includes(r)?' picked':'')
+ pin.style.left=(r.lng+180)/3.6+'%'
+ pin.style.top=(90-r.lat)/1.8+'%'
+ pin.title=name(r)+' · '+r.active+' active · '+r.sessions+' sessions'
+ pin.setAttribute('aria-label',pin.title)
+ pin.onclick=()=>{picker.value=key(r);draw()}
+ atlas.append(pin)
+ })
+ const totals=new Map()
+ for(const r of locations)for(const [id,v] of Object.entries(r.items)){
+ const obj=totals.get(id)||{views:0,active:0,exits:0}
+ for(const k of Object.keys(obj))obj[k]+=v[k]
+ totals.set(id,obj)
+ }
+ const list=[...totals].sort((a,b)=>b[1].active-a[1].active||b[1].views-a[1].views)
+ find('.geoProducts').innerHTML=`<h4>Products viewed · ${esc(picker.selectedOptions[0].textContent)}</h4>`+(list.length?`<div class="scroll"><table><thead><tr><th>Product</th><th>Active</th><th>Views</th><th>Last viewed before exit</th></tr></thead><tbody>${list.map(([id,v])=>`<tr><td>${esc(product(id)?.name||'Archived')}</td><td>${v.active}</td><td>${v.views}</td><td>${v.exits}</td></tr>`).join('')}</tbody></table></div>`:'<p>No product views in this selection yet.</p>')
+ }
+ async function update(){
+ clearTimeout(mapTimer)
+ if(!root.isConnected||user!=='admin')return
+ const request=++seq
+ try{
+ if(!document.hidden){
+ const data=await api('map',{hours:+range.value})
+ if(!root.isConnected||request!==seq)return
+ rows=data.locations
+ const keep=picker.value
+ picker.replaceChildren(new Option('All locations',''))
+ for(const r of new Map(rows.filter(r=>r.country).map(r=>[r.country,r])).values()){
+ const group=document.createElement('optgroup')
+ group.label=country(r)
+ group.append(new Option(country(r)+' · All cities',r.country))
+ for(const c of rows.filter(x=>x.country===r.country))group.append(new Option(name(c)+' · '+c.sessions,key(c)))
+ picker.append(group)
+ }
+ for(const r of rows.filter(r=>!r.country))picker.add(new Option(name(r),key(r)))
+ if([...picker.options].some(o=>o.value===keep))picker.value=keep
+ find('.geoStatus').textContent='Updated '+new Date(data.now).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · Refreshes every 30s · '+rows.filter(r=>r.lat==null||r.lng==null).reduce((n,r)=>n+r.sessions,0)+' sessions without map coordinates'
+ draw()
+ }
+ }catch{find('.geoStatus').textContent='Map unavailable. Retrying in 30 seconds.'}
+ if(root.isConnected&&request===seq)mapTimer=setTimeout(update,30000)
+ }
+ range.onchange=update
+ picker.onchange=draw
+ find('.geoHead button').onclick=()=>{picker.value='';draw()}
+ update()
 }

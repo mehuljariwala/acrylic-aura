@@ -600,3 +600,17 @@ dt,dd{margin:0;padding:12px 14px;overflow-wrap:anywhere}dt{background:#fbe9f1;fo
 @media(max-width:1080px){.studioShell{display:block}.studioShell aside{position:static;margin-bottom:18px}.studioShell aside .bar,.studioShell .tabs{flex-direction:row;align-items:center}.studioShell .tabs{margin:10px 0 0}.reports{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:740px){.studioShell .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.reports{display:block}.reports section{margin-bottom:12px}.studioShell #workspace .metrics>div{padding:12px}.insightHead div{width:100%}.plot{gap:1px}.studioShell .tabs a{padding:8px}.studioShell aside{padding:10px}}
 body:has(.studioShell) .wa{display:none}
+.geo{background:#fff;padding:18px;border:1px solid var(--line);border-radius:16px;margin:18px 0}
+.geoHead,.geo .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.geo select{width:auto;max-width:100%;margin:0;font-size:14px}
+.geoHead select{flex:1;min-width:120px}
+.geoBody{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin:18px 0;align-items:center}
+.atlas{position:relative;background:#f4f5ff url('/world.svg') center/100% 100% no-repeat;aspect-ratio:2;border-radius:12px}
+.geoPin{position:absolute;translate:-50% -50%;width:15px;height:15px;background:#5b429f;border-radius:50%;border:2px solid white;box-shadow:0 1px 5px #10102055}
+.geoPin.recent{background:#008358;box-shadow:0 0 0 5px #00835829}
+.geoPin.picked,.geoPin:focus{outline:3px solid #e55a28;z-index:1}
+.geoInfo .rank{font-size:14px;margin:9px 0}
+.geoStatus{font-size:13px;color:#665d62}
+.geoProducts .scroll{max-height:250px;margin-bottom:16px}
+.geoProducts td:first-child{white-space:normal;min-width:130px;max-width:220px}
+@media(max-width:950px){.geoBody{grid-template-columns:1fr}.geo{padding:12px}.geo .pill{padding:10px}}

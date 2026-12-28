@@ -1,13 +1,15 @@
 import {randomUUID} from 'node:crypto'
 export async function setup(db){
  await db.exec(`
+ CREATE TABLE IF NOT EXISTS journey(visitor TEXT,at BIGINT,place TEXT,page TEXT,product TEXT,stage INTEGER,receipt TEXT);
+ CREATE INDEX IF NOT EXISTS journey_time ON journey(at);
  CREATE TABLE IF NOT EXISTS shop_events(visitor TEXT,at BIGINT,page TEXT,device TEXT,product TEXT,started INTEGER,firstseen INTEGER,added INTEGER,checkout INTEGER);
  CREATE INDEX IF NOT EXISTS events_time ON shop_events(at);
  CREATE TABLE IF NOT EXISTS visitors(id TEXT PRIMARY KEY,source TEXT,cart TEXT,saved TEXT,updated BIGINT);
  CREATE TABLE IF NOT EXISTS engagement(visitor TEXT,product TEXT,views INTEGER,adds INTEGER,PRIMARY KEY(visitor,product));
  CREATE TABLE IF NOT EXISTS sales(id TEXT PRIMARY KEY,product TEXT,qty INTEGER,amount INTEGER,source TEXT,created BIGINT);
  `)
- return async function run(path,b,shop,admin,check){
+ return async function run(path,b,shop,admin,check,place){
  const ids=new Set(shop.products.map(p=>p.id))
  if(path==='/activity'){
  if(admin)return {}
@@ -21,6 +23,9 @@ export async function setup(db){
  const added=b.cart.some(id=>b.cart.filter(v=>v===id).length>previous.filter(v=>v===id).length)
  const started=!old||Date.now()-Number(old.updated)>=1800000
  if(page||added||b.checkout||started){
+ const stage=b.checkout?3:added?2:ids.has(b.view)?1:0
+ await db.prepare('INSERT INTO journey VALUES(?,?,?,?,?,?,?)').run(b.visitor,Date.now(),JSON.stringify(place||{}),page,ids.has(b.view)?b.view:null,stage,null)
+ if(Math.random()<0.01)await db.prepare('DELETE FROM journey WHERE at<?').run(Date.now()-31*86400000)
  const device=['Mobile','Tablet','Desktop'].includes(b.device)?b.device:'Unknown'
  await db.prepare('INSERT INTO shop_events VALUES(?,?,?,?,?,?,?,?,?)').run(b.visitor,Date.now(),page,device,ids.has(b.view)?b.view:null,+started,+!old,+added,+!!b.checkout)
  }

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict'
+import {geo,journeys} from '../journeys.mjs'
+const here=geo({'x-vercel-ip-country':'IN','x-vercel-ip-city':'New%20Delhi','x-vercel-ip-latitude':'28.615','x-vercel-ip-longitude':'77.21'})
+assert.deepEqual(here,{city:'New Delhi',country:'IN',lat:28.6,lng:77.2})
+const now=Date.now()
+function visit(visitor,min,stage,paid=false){
+ return {at:now-min*60000,visitor,stage,paid,place:JSON.stringify(here),product:stage===1?'pair':null,page:stage===1?'Product':''}
+}
+const [result]=journeys([visit('one',80,1),visit('one',70,2),visit('two',60,3),visit('three',50,4,true),visit('one',2,1)],now,0)
+assert.equal(result.active,1)
+assert.equal(result.sessions,4)
+assert.deepEqual(result.exits,[0,0,1,1,0])
+assert.equal(result.paid,1)
+assert.deepEqual(result.items.pair,{views:2,active:1,exits:1})
+console.log('Journeys PASS')

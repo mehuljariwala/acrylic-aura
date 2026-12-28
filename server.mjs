@@ -1,3 +1,4 @@
+import {geo,journeyReport} from './journeys.mjs'
 import {connect} from './postgres.mjs'
 import {mode as gatewayMode,start,reconcile} from './payments.mjs'
 import {setup} from './analytics.mjs'
@@ -64,6 +65,7 @@ export async function handle(req,res){
  res.setHeader('Cache-Control','public,max-age=3600')
  return res.end(readFileSync('public'+path))
  }
+ if(path==='/world.svg'){res.setHeader('Content-Type','image/svg+xml');return res.end(readFileSync('public/world.svg'))}
  if(path==='/outfit.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(readFileSync('public'+path))}
  if(['/', '/pages.html','/app.js','/studio.js','/style.css'].includes(path)){
  res.setHeader('Content-Type',({'/':'text/html','/pages.html':'text/html','/studio.js':'text/javascript','/app.js':'text/javascript','/style.css':'text/css'})[path])
@@ -90,7 +92,11 @@ export async function handle(req,res){
  return send(await reconcile(db,path,body,req.headers['x-razorpay-signature']))
  }
  const b=JSON.parse(body),shop=await get(),previous=JSON.stringify(shop)
- if(['/stats','/activity','/sale','/void'].includes(path))return send(await analytics(path,b,shop,admin,check))
+ if(path==='/map'){
+ check(admin,'Admin only')
+ return send(await journeyReport(db,[1,24,168,720].includes(b.hours)?b.hours:24))
+ }
+ if(['/stats','/activity','/sale','/void'].includes(path))return send(await analytics(path,b,shop,admin,check,geo(req.headers)))
  if(path==='/logout'){await db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(key||'',Date.now());return send({})}
  if(path==='/login'){
  check(typeof b.email==='string'&&typeof b.password==='string'&&b.password.length<=200)
@@ -162,6 +168,10 @@ export async function handle(req,res){
  const checkout=mode==='demo'?{}:total===0?{free:true}:await start(order)
  if(checkout.free)order.status='free'
  await db.prepare('INSERT INTO orders(id,owner,data) VALUES (?,?,?)').run(id,user||null,JSON.stringify(order))
+ if(typeof b.visitor==='string'&&/^[a-f0-9-]{36}$/.test(b.visitor)){
+ try{await db.prepare('INSERT INTO journey VALUES(?,?,?,?,?,?,?)').run(b.visitor,Date.now(),JSON.stringify(geo(req.headers)),'Order',null,4,id)}
+ catch{console.error('Order analytics unavailable')}
+ }
  send({id,total,...checkout})
  }catch(e){if(e.code&&hosted){res.writeHead(503);return res.end(JSON.stringify({error:'Service unavailable. Please try again.'}))}res.writeHead(400);res.end(JSON.stringify({error:e.message}))}
 }

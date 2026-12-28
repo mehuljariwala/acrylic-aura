@@ -456,7 +456,7 @@ function checkout(){
  const payment=sessionStorage.pendingPayment
  if(payment)return paymentResult(JSON.parse(payment))
  show(`<button onclick="bagView()">← Back to bag</button><h2>Checkout</h2>${bag.map(i=>`<div class="row"><div>${esc(product(i.id).name)}<p>${esc([i.finish,i.text].filter(Boolean).join(' · '))}</p></div>${money(product(i.id).price)}</div>`).join('')}${coupon?esc(coupon)+' applied':''}<p>${demo?'Local demo. Use fictional details. No payment or shipment.':shop.paymentMode==='test'?'Razorpay test mode. No real charges.':'UPI or card via Razorpay'}</p><form>${field('Name','name')+field('Email','email',user,'email')}<label>Delivery address<textarea name="address" required></textarea></label>${action((demo?'Place test order':total()===money(0)?'Confirm free order':'Pay now')+' · '+total())}</form>`,async d=>{
- const r=await api('order',{...d,items:bag,coupon,rev:shop.rev})
+ const r=await api('order',{...d,visitor:localStorage.acrylicAuraVisitor,items:bag,coupon,rev:shop.rev})
  if(r.key)return pay(r,d)
  if(r.free){bag=[];coupon='';render();await init();return show('Order confirmed · '+r.id)}
  bag=[];coupon='';render();await init();show(`<h2>Order saved</h2><p>Test order #${r.id} · ${money(r.total)}</p>No payment taken.`)
