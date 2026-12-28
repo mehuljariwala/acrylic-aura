@@ -106,12 +106,19 @@ function look(delta=0){
  const poster=$('poster')
  poster.dataset.id=p.id
  poster.dataset.view=view
- poster.innerHTML=`<img class="portrait" src="${highRes(imagesFor(p)[view])}" alt="Styling preview of ${esc(p.name)}" fetchpriority="high"><span class="dangle"><img class="cutout" src="${newShoot(p)?shootImage(p,'card'):p.photo}" alt=""></span><span class="tag">Shop ${esc(p.name)} · ${money(p.price)} ↗</span>`
+ const primary=heroProduct(p)
+ const secondary=['pair','card'].includes(view)?imagesFor(p).angle||imagesFor(p).model:imagesFor(p)[view]
+ poster.innerHTML=`<span class="heroPair"><img src="${primary}" alt="${esc(p.name)}" fetchpriority="high"></span>${secondary?`<img class="portrait" src="${highRes(secondary)}" alt="Styling preview of ${esc(p.name)}">`:''}<span class="tag">Shop ${esc(p.name)} · ${money(p.price)} ↗</span>`
  $('step').textContent=(current+1)+' / '+available.length
  banner.style.backgroundColor=['#ffbada','#dbff65','#a9e7ff','#ffd895','#d5bbff'][current%5]
  schedule()
 }
-function openLook(){const id=$('poster').dataset.id;id&&product(id)?go('product/'+id+'/'+$('poster').dataset.view):browse('All')}
+function openLook(event){
+ const {id,view}=$('poster').dataset,p=product(id)
+ if(!p)return browse('All')
+ const selected=event.target.closest('.portrait')?(['pair','card'].includes(view)?(imagesFor(p).angle?'angle':'model'):view):(newShoot(p)?'card':'pair')
+ go('product/'+id+'/'+selected)
+}
 // Only imported products have high-resolution derivatives. Keep uploads and legacy shots intact.
 function highRes(src){
  return src.replace(/^old\/(p\d+-\d+\.jpg)$/, 'old/hd-$1')
@@ -123,9 +130,19 @@ function photo(p){return `<img class="photo" loading="lazy" src="${p.photo}" ${r
 const cardPhoto=p=>'look/card'+code(p)+'.jpg'
 const angle=p=>'look/angle'+code(p)+'.jpg'
 const styled=p=>'look/style'+code(p)+'.jpg'
+function heroProduct(p){
+ return newShoot(p)?shootImage(p,'card'):highRes(p.photo)
+}
+function cardViews(p){
+ const pair=heroProduct(p)
+ if(newShoot(p))return [pair,shootImage(p,'portrait'),...p.photos.map(highRes)]
+ if(code(p))return [pair,angle(p),styled(p),p.model]
+ return [pair,...(p.photos||[]).map(highRes)]
+}
+const modelFirst=()=>location.hash==='#looks'||document.body.classList.contains('styledGrid')
 function fashion(p){
- if(newShoot(p))return `<div class="frame stylePhoto"><img loading="lazy" src="${shootImage(p,'portrait')}" alt="AI styling preview of ${esc(p.name)}"><img class="photo" loading="lazy" src="${shootImage(p,'card')}" alt="Acrylic Aura card"></div>`
- return code(p)?`<div class="frame stylePhoto"><img loading="lazy" src="${angle(p)}" alt="AI styling of ${esc(p.name)}">${photo(p)}</div>`:frame(p)
+ const shots=cardViews(p),i=modelFirst()&&shots.length>1?1:0
+ return `<div class="frame productShot"><img data-index="${i}" loading="lazy" src="${shots[i]}" alt="${esc(p.name)}${i?' · Styling preview':''}"></div>`
 }
 function frame(p){
  return `<div class="frame">${photo(p)}${p.model?`<img loading="lazy" class="onEar" src="${p.model}" alt="AI on-ear preview">`:p.photos?.[0]?`<img loading="lazy" class="onEar" src="${p.photos[0]}" ${retina(p.photos[0])} alt="">`:''}</div>`
@@ -368,16 +385,25 @@ function toggle(id){
 }
 function switchAngle(button,id){
  const p=product(id)
- const image=button.parentElement.querySelector('.stylePhoto img')
- const shots=newShoot(p)?[shootImage(p,'portrait'),p.photos?.[0]||p.photo,p.photo]:[angle(p),styled(p),p.model]
- const next=(Number(button.dataset.index||0)+1)%shots.length
+ const image=button.parentElement.querySelector('.productShot img')
+ const shots=cardViews(p)
+ const next=(Number(image.dataset.index)+1)%shots.length
  image.src=shots[next]
- button.dataset.index=next
- button.textContent='↻ '+(next+1)+'/3'
- if(!matchMedia('(prefers-reduced-motion: reduce)').matches)image.animate([{opacity:.55},{opacity:1}],{duration:220})
+ image.dataset.index=next
+ image.alt=p.name+(next?' · Styling preview':'')
+ button.textContent=next===0?viewLabel(p):next===shots.length-1?'Product view':'Next view'
+ if(!motion.matches)image.animate([{opacity:.55},{opacity:1}],{duration:220})
+}
+function viewLabel(p){
+ return modelFirst()?'Next view':/stand|keychain/i.test(p.name)?'In use':'See it worn'
+}
+function toggleGrid(button){
+ const styled=document.body.classList.toggle('styledGrid')
+ button.textContent=styled?'Show products':'Show styled looks'
+ render();extras()
 }
 function card(p){
- return `<article>${hasPortrait(p)?`<button class="angleButton" aria-label="Switch angle for ${esc(p.name)}" onclick="switchAngle(this,'${p.id}')">↻ 1/3</button>`:''}<button class="heart"  data-save="${p.id}" aria-label="Save ${esc(p.name)}" aria-pressed="${saved.includes(p.id)}"><svg viewBox="0 0 24 24"><use href="#like"/></svg></button><button class="card" onclick="detail('${p.id}')">${fashion(p)}<h3>${esc(p.name)}</h3><span class="price">${money(p.price)}</span><small>${p.prompt?'Personalise →':p.options.includes(',')?p.options.split(',').length+' designs':'View pair →'}</small></button></article>`
+ return `<article>${cardViews(p).length>1?`<button class="angleButton" aria-label="Switch angle for ${esc(p.name)}" onclick="switchAngle(this,'${p.id}')">${viewLabel(p)}</button>`:''}<button class="heart"  data-save="${p.id}" aria-label="Save ${esc(p.name)}" aria-pressed="${saved.includes(p.id)}"><svg viewBox="0 0 24 24"><use href="#like"/></svg></button><button class="card" onclick="detail('${p.id}')">${fashion(p)}<h3>${esc(p.name)}</h3><span class="price">${money(p.price)}</span><small>${p.prompt?'Personalise →':p.options.includes(',')?p.options.split(',').length+' designs':'View pair →'}</small></button></article>`
 }
 document.addEventListener('click',e=>{
  const btn=e.target.closest('[data-save]')

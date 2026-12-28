@@ -668,3 +668,33 @@ footer .legal{padding-bottom:88px;flex-wrap:wrap}
 .heatBands button:focus,.heatBands button:hover{box-shadow:inset 0 0 0 2px #352766}
 .heatContent{margin-bottom:26px}
 @media(max-width:740px){.heatPair{grid-template-columns:1fr}.heatPair small{min-height:28px}#workspace .heatFilters{grid-template-columns:1fr 1fr}}
+
+/* Product-first merchandising */
+.campaign::before{opacity:.3}
+#poster .heroPair{position:absolute;inset:4% auto 18% 3%;width:56%;display:grid;place-items:center}
+#poster .heroPair img{position:static;display:block;height:auto;max-height:100%;aspect-ratio:1;object-fit:contain;background:#fff9f4;border:1.5px solid var(--ink);border-radius:18px;box-shadow:4px 5px var(--ink);animation:rise var(--duration) ease-out}
+.campaign #poster .portrait{inset:37% 4% auto auto;translate:0 -50%;width:33%;height:auto;aspect-ratio:1;rotate:4deg;border-radius:14px;border:5px solid white;box-shadow:0 3px 12px #35172122;animation:rise var(--duration) ease-out}
+.campaign .tag{bottom:6%;max-width:62%;font-size:14px}
+.campaign .controls{bottom:6%;right:3%}
+article:has(>.angleButton){padding-bottom:40px}
+article>.angleButton{inset:auto auto 0 0;font-size:14px;background:transparent;border:0;box-shadow:none;padding:8px 0;color:#693758;font-weight:500}
+.angleButton:before{content:'↻ ';font-size:17px}
+.card .productShot{border:1px solid #e5d8d0;box-shadow:none;background:#fff9f5}
+.card .productShot img{object-fit:contain;display:block}
+article:nth-child(n) .card:hover .productShot{box-shadow:0 4px 16px #381f1314;transform:none}
+.card:hover .productShot img{scale:1}
+@media(max-width:1080px){
+.campaign .controls{bottom:auto}
+.campaign #poster .portrait{top:46%}
+.campaign .tag{max-width:94%;font-size:13px}
+}
+@media(max-width:740px){
+.campaign{height:77vw}
+.campaign .tag{bottom:8%}
+#poster .heroPair{inset:6% auto 21% 3%;width:55%}
+.campaign #poster .portrait{width:34%}
+}
+#poster .heroPair{grid-template-rows:minmax(0,1fr)}
+#poster .heroPair img{height:100%;width:auto;max-width:100%}
+@media(min-width:1081px){#poster .heroPair{bottom:21%}.campaign .tag,.campaign .controls{bottom:5%}}
+@media(max-width:740px){#poster .heroPair{top:5%;bottom:24%}}

@@ -27,8 +27,8 @@
 <p>From your name in glitter to tiny strawberries.<br> Pick the pair that feels like you.</p>
 <button class="cta" onclick="browse('All')">Shop all earrings <span>↗</span></button>
 </div></div>
-<div class="campaign" role="region" aria-label="Shop the looks"><button id="poster" onclick="openLook()"></button>
-<svg class="seal" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="58"/><path id="ring" d="M60 60m-42 0a42 42 0 1 1 84 0a42 42 0 1 1-84 0"/><text><textPath href="#ring" textLength="258">YOUR NAME ✿ YOUR WAY ✿</textPath></text><text x="60" y="76" text-anchor="middle" class="big">♥</text></svg>
+<div class="campaign" role="region" aria-label="Shop the looks"><button id="poster" onclick="openLook(event)"></button>
+
 <div class="controls"><button id="pause" aria-label="Pause slideshow">Ⅱ</button><button aria-label="Previous look" onclick="look(-1)">←</button><span id="step"></span><button aria-label="Next look" onclick="look(1)">→</button></div>
 </div></section>
 <div class="ticker" aria-hidden="true"><div>✳ NAME DROPS　 ✿ SHAADI CREW　 ★ Y2K POP　 ♥ SUGAR RUSH　 ✳ NAME DROPS　 ✿ SHAADI CREW　 ★ Y2K POP　 ♥ SUGAR RUSH　 ✳ NAME DROPS　 ✿ SHAADI CREW　 ★ Y2K POP　 ♥ SUGAR RUSH　 </div></div>
@@ -40,7 +40,7 @@
 <section class="wrap shelf"><h2>New arrivals</h2><div id="fresh" class="related"></div></section>
 <section id="shop" class="wrap">
 <div class="bar"><h2 id="heading">All earrings</h2><select aria-label="Sort by" id="sort" onchange="render()"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select></div>
-<div class="viewmode"><button id="mode" class="pill" onclick="this.textContent=document.body.classList.toggle('pairsOnly')?'Show styled looks':'Show earrings only'">Show earrings only</button> <small>AI styling previews</small></div><div id="filters"></div><div id="grid"></div><button id="more" class="pill" onclick="limit+=12;render()">Show more</button></section>
+<div class="viewmode"><button id="mode" class="pill" onclick="toggleGrid(this)">Show styled looks</button> <small>AI styling previews</small></div><div id="filters"></div><div id="grid"></div><button id="more" class="pill" onclick="limit+=12;render()">Show more</button></section>
 <div class="extra"><section class="personal"><div class="wrap"><div><b>MADE PERSONAL</b><h2>Your name.<br>Your way.</h2><a href="#shop/Names" class="cta">Personalise a pair ↗</a></div><div id="spotlight"></div></div></section>
 <section class="wrap shelf"><h2>Best sellers</h2><div id="best" class="related"></div></section>
 <section class="wrap shelf"><h2>Under ₹300</h2><div id="budget" class="related"></div></section>
