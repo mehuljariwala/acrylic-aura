@@ -631,3 +631,8 @@ body:has(.studioShell) .wa{display:none}
 #trail li div{display:flex;align-items:center;gap:10px;margin-top:5px}
 #trail img{width:48px;height:48px;object-fit:cover;border-radius:8px}
 @media(max-width:740px){.journeyGrid{grid-template-columns:1fr}#people{max-height:220px}}
+.cityFeed:not(:empty){scroll-margin-top:16px;border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+.cityFeed h2{font-size:24px}
+.cityFeed #trail{scroll-margin-top:18px}
+.cityFeed .bar{overflow-wrap:anywhere}
+.cityChoice{display:block;width:100%;text-align:left;padding:14px;border-bottom:1px solid var(--line)}

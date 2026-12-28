@@ -242,17 +242,30 @@ function mountMap(root){
  root.innerHTML=`<div class="geo"><div class="bar"><h3>Live visitor map</h3><select aria-label="Map time range"><option value="1">Last hour</option><option selected value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option></select></div>
  <div class="geoHead"><select aria-label="Location"></select><button class="pill">All locations</button></div>
  <div class="geoBody"><div class="atlas" role="group" aria-label="Visitor locations"></div><div class="geoInfo"></div></div>
- <div class="geoStatus" role="status">Fetching activity…</div><div class="geoProducts"></div>
+ <div class="geoStatus" role="status">Fetching activity…</div><div class="cityFeed"></div><div class="geoProducts"></div>
  <details><summary>How to read this map</summary><p>Location is approximate, based on the first available network location per browser session. VPNs can change it. Unknown locations are included in totals. Green markers show activity within five minutes. Other markers show earlier sessions. A drop-off is the furthest stage reached after 30 minutes without tracked activity, excluding captured live purchases. Submitted orders without a live capture include demo checkouts. Product exits use the last product viewed, which may differ from the cart. Only visits since location tracking began are included.</p></details></div>`
  const [range,picker]=root.querySelectorAll('select')
  const find=selector=>root.querySelector(selector)
  const region=new Intl.DisplayNames(['en'],{type:'region'})
  const country=r=>r.country?region.of(r.country):'Unknown country'
  const name=r=>(r.city||'Unknown city')+', '+country(r)
- const key=r=>JSON.stringify([r.country,r.city,r.lat,r.lng])
+ const key=r=>JSON.stringify([r.country,r.city])
  let rows=[],seq=0
- function draw(){
+ function draw(reveal=false){
  const selection=picker.value
+ const slot=find('.cityFeed')
+ const scope=selection+'|'+range.value
+ if(slot.dataset.scope!==scope){
+ slot.dataset.scope=scope
+ slot.replaceChildren()
+ if(selection){
+ const [country,city]=selection.startsWith('[')?JSON.parse(selection):[selection]
+ const panel=document.createElement('div')
+ slot.append(panel)
+ mountFeed(panel,{location:{country,city},hours:Number(range.value),title:city===undefined?region.of(country):name({country,city})})
+ }
+ }
+ if(reveal&&selection)slot.scrollIntoView({block:'start'})
  const locations=rows.filter(r=>!selection||selection===key(r)||selection===r.country)
  const sum=k=>locations.reduce((n,r)=>n+r[k],0)
  const exits=['Browsing','Product view','Added to bag','Checkout','Order submitted'].map((label,i)=>[label,locations.reduce((n,r)=>n+r.exits[i],0)])
@@ -271,7 +284,13 @@ function mountMap(root){
  pin.style.top=(90-r.lat)/1.8+'%'
  pin.title=name(r)+' · '+r.active+' active · '+r.sessions+' sessions'
  pin.setAttribute('aria-label',pin.title)
- pin.onclick=()=>{picker.value=key(r);draw()}
+ pin.onclick=()=>{
+ const nearby=rows.filter(c=>c.lat!=null&&c.lng!=null&&Math.hypot((c.lng-r.lng)*atlas.clientWidth/360,(c.lat-r.lat)*atlas.clientHeight/180)<22)
+ const pick=c=>{picker.value=key(c);draw(true)}
+ if(nearby.length===1)return pick(r)
+ show('<h2>Choose a city</h2>'+nearby.map(c=>`<button class="cityChoice">${esc(name(c))} · ${c.sessions} sessions</button>`).join(''))
+ $('panel').querySelectorAll('.cityChoice').forEach((b,i)=>b.onclick=()=>{modal.close();pick(nearby[i])})
+ }
  atlas.append(pin)
  })
  const totals=new Map()
@@ -292,7 +311,7 @@ function mountMap(root){
  const data=await api('map',{hours:+range.value})
  if(!root.isConnected||request!==seq)return
  rows=data.locations
- const keep=picker.value
+ const keep=picker.value,priorLabel=picker.selectedOptions[0]?.textContent
  picker.replaceChildren(new Option('All locations',''))
  for(const r of new Map(rows.filter(r=>r.country).map(r=>[r.country,r])).values()){
  const group=document.createElement('optgroup')
@@ -302,7 +321,8 @@ function mountMap(root){
  picker.append(group)
  }
  for(const r of rows.filter(r=>!r.country))picker.add(new Option(name(r),key(r)))
- if([...picker.options].some(o=>o.value===keep))picker.value=keep
+ if(keep&&![...picker.options].some(o=>o.value===keep))picker.add(new Option(priorLabel.split(' · ')[0]+' · 0',keep))
+ picker.value=keep
  find('.geoStatus').textContent='Updated '+new Date(data.now).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · Refreshes every 30s · '+rows.filter(r=>r.lat==null||r.lng==null).reduce((n,r)=>n+r.sessions,0)+' sessions without map coordinates'
  draw()
  }
@@ -310,7 +330,7 @@ function mountMap(root){
  if(root.isConnected&&request===seq)mapTimer=setTimeout(update,30000)
  }
  range.onchange=update
- picker.onchange=draw
+ picker.onchange=()=>draw(true)
  find('.geoHead button').onclick=()=>{picker.value='';draw()}
  update()
 }
@@ -346,8 +366,8 @@ window.addEventListener('focus',focusClock)
 window.addEventListener('pagehide',stopClock)
 setInterval(()=>{if(clock){tickClock();flushClock(clock)}},15000)
 
-function mountFeed(root){
- root.innerHTML=`<div class="bar"><h2>Visitor feed</h2><button class="pill" id="reloadFeed">Refresh</button></div>
+function mountFeed(root,scope=null){
+ root.innerHTML=`<div class="bar"><h2>${scope?esc(scope.title)+' visitors':'Visitor feed'}</h2><button class="pill" id="reloadFeed">Refresh</button></div>
  <p id="feedStatus" role="status">Loading visits…</p>
  <div class="journeyGrid"><section><input id="findVisit" type="search" aria-label="Filter loaded visitors" placeholder="City, source or visitor ID"><div id="people"></div><button id="loadVisits" class="pill" hidden>Load more</button></section><section id="trail"></section></div>
  <details><summary>How to read journeys</summary><p>Each visitor represents a browser profile over the last 30 days. Source is a campaign tag or referring domain. Direct includes unknown referrals. A visit is active for 5 minutes after the last signal. After 30 minutes without activity, an unpaid visit counts as a drop-off. We show both the last action and the furthest shopping step. Time is estimated from visible, focused tabs and pauses after a minute of inactivity. Short visits, older events and blocked signals may have no timing. Location is approximate.</p></details>`
@@ -382,18 +402,18 @@ function mountFeed(root){
  const request=++version
  try{
  if(!document.hidden){
- const result=await api('feed',{id:selected,limit})
+ const result=await api('feed',{id:selected,limit,...scope})
  if(request!==version||!root.isConnected)return
  data=result;selected=result.selected
- $('feedStatus').textContent='Last 30 days · '+date(data.now)+' IST · Refreshes every 15s'
+ $('feedStatus').textContent=(scope?data.list.length+' unique browsers in the last '+scope.hours+'h · Full journeys cover 30 days · ':'Last 30 days · ')+date(data.now)+' IST · Refreshes every 15s'
  people();trail()
  }
- }catch{if(root.isConnected)$('feedStatus').textContent='Could not refresh. Retrying in 15 seconds.'}
+ }catch{if(root.isConnected&&request===version)$('feedStatus').textContent='Could not refresh. Retrying in 15 seconds.'}
  if(root.isConnected&&request===version)timer=setTimeout(refresh,15000)
  }
  $('people').onclick=e=>{
  const btn=e.target.closest('[data-person]')
- if(btn){selected=btn.dataset.person;$('trail').textContent='Loading journey…';refresh()}
+ if(btn){selected=btn.dataset.person;$('trail').textContent='Loading journey…';refresh();if(innerWidth<=740)$('trail').scrollIntoView({block:'start'})}
  }
  $('findVisit').oninput=()=>{if(data)people()}
  $('loadVisits').onclick=()=>{limit+=50;refresh()}

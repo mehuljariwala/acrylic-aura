@@ -9,29 +9,38 @@ export function geo(headers){
  }
  return {country:/^[A-Z]{2}$/.test(country)?country:'',city,lat:coord('latitude',90),lng:coord('longitude',180)}
 }
-export function journeys(events,now,since){
- const sessions=new Map(),locations=new Map()
+export function journeys(events,now,since,filter=null){
+ const sessions=new Map(),locations=new Map(),people=new Map()
  for(const e of events){
  const at=Number(e.at)
  let s=sessions.get(e.visitor)
  if(!s||at-s.last>=30*minute){
- const point=JSON.parse(e.place)
- const key=JSON.stringify([point.country,point.city,point.lat,point.lng])
+ const {city,country,lat,lng}=JSON.parse(e.place)
+ const point={city,country,lat,lng}
+ const key=JSON.stringify([country,city])
+ if(locations.has(key)&&locations.get(key).lat==null&&lat!=null)Object.assign(locations.get(key),point)
  if(!locations.has(key))locations.set(key,{...point,visits:[]})
  s={stage:0,products:[],last:at}
  sessions.set(e.visitor,s)
  locations.get(key).visits.push(s)
  }
  s.last=at
+ if(filter)s.latest=e
  if(e.product){s.products.push(e.product);s.view=e.product}
  if(e.page||e.stage>=3)s.current=e.product||null
  s.stage=Math.max(s.stage,e.stage)
  if(e.paid)s.paid=true
  }
- return [...locations.values()].map(({visits,...point})=>{
+ const grouped=[...locations.values()].map(({visits,...point})=>{
  const out={...point,sessions:0,active:0,open:0,paid:0,exits:[0,0,0,0,0],items:{}}
  for(const s of visits){
  if(s.last<since)continue
+ if(filter&&filter.country===point.country&&(filter.city===undefined||filter.city===point.city)){
+ const e=s.latest,meta=JSON.parse(e.place)
+ if(!people.has(e.visitor)||people.get(e.visitor).last<s.last){
+ people.set(e.visitor,{id:e.visitor,last:s.last,city:point.city,country:point.country,source:meta.source||e.source,action:meta.action||e.page||'Visit',product:meta.item||e.product})
+ }
+ }
  out.sessions++
  const active=s.last>=now-5*minute
  const ended=!s.paid&&s.last<=now-30*minute
@@ -48,6 +57,7 @@ export function journeys(events,now,since){
  }
  return out
  }).filter(r=>r.sessions).sort((a,b)=>b.active-a.active||b.sessions-a.sessions)
+ return filter?[...people.values()].sort((a,b)=>b.last-a.last):grouped
 }
 export async function journeyReport(db,hours){
  const now=Date.now(),since=now-hours*3600000
@@ -86,18 +96,25 @@ export function visitorSessions(rows,now){
 export async function visitorFeed(db,b){
  const now=Date.now(),since=now-30*86400000
  const limit=Math.min(500,Math.max(30,Number.isInteger(b.limit)?b.limit:30))
+ let list
+ if(b.location){
+ const sinceMap=now-([1,24,168,720].includes(b.hours)?b.hours:24)*3600000
+ const events=await db.prepare('SELECT j.*,v.source FROM journey j JOIN visitors v ON j.visitor=v.id WHERE j.at>=? ORDER BY j.at').all(sinceMap-30*minute)
+ list=journeys(events,now,sinceMap,b.location)
+ }else{
  const visitors=await db.prepare(`SELECT j.visitor,j.at,j.page,j.stage,j.product,j.place,v.source,t.seen FROM journey j
  JOIN (SELECT visitor,max(at) latest FROM journey WHERE at>=? GROUP BY visitor) x ON x.visitor=j.visitor AND x.latest=j.at
  JOIN visitors v ON j.visitor=v.id LEFT JOIN dwell t ON t.visitor=j.visitor AND t.at=j.at
  ORDER BY coalesce(t.seen,j.at) DESC LIMIT ?`).all(since,limit+1)
- const list=[...new Map(visitors.map(r=>{
+ list=[...new Map(visitors.map(r=>{
  const meta=JSON.parse(r.place)
  return [r.visitor,{id:r.visitor,last:Number(r.seen||r.at),city:meta.city,country:meta.country,source:meta.source||r.source,action:meta.action||r.page||'Visit',product:meta.item||r.product}]
  })).values()]
- const selected=typeof b.id==='string'&&/^[a-f0-9-]{36}$/.test(b.id)?b.id:list[0]?.id
+ }
+ const selected=(!b.location||list.some(r=>r.id===b.id))&&typeof b.id==='string'&&/^[a-f0-9-]{36}$/.test(b.id)?b.id:list[0]?.id
  const status=db.postgres?"o.data::jsonb->>'status' status,o.data::jsonb->>'mode' mode":"json_extract(o.data,'$.status') status,json_extract(o.data,'$.mode') mode"
  const rows=!selected?[]:await db.prepare(`SELECT j.*,v.source,t.seconds,t.seen,${status} FROM journey j
  JOIN visitors v ON v.id=j.visitor LEFT JOIN dwell t ON t.visitor=j.visitor AND t.at=j.at
  LEFT JOIN orders o ON o.id=j.receipt WHERE j.visitor=? AND j.at>=? ORDER BY j.at`).all(selected,since)
- return {now,list:list.slice(0,limit),more:list.length>limit,selected,sessions:visitorSessions(rows,now)}
+ return {now,list:b.location?list:list.slice(0,limit),more:!b.location&&list.length>limit,selected,sessions:visitorSessions(rows,now)}
 }
